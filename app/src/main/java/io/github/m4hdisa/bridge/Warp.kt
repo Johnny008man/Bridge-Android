@@ -148,7 +148,7 @@ object Warp {
      * Aether's www.cloudflare.com. Since December 2026 Iran's firewall lets an HTTP/2 MASQUE tunnel
      * that names www.cloudflare.com connect, then drops its traffic within seconds. When it learns
      * the one in use, Bridge moves on to the next. First the five that Windows' finder found clean on
-     * the owner's line in Iran on 2026-12-14, when chatgpt.com and openai.com no longer were; those
+     * a home line in Iran on 2026-12-14, when chatgpt.com and openai.com no longer were; those
      * two had carried traffic on TCI a week before.
      */
     val MASQUE_SNIS = listOf("www.chess.com", "nodejs.org", "www.riotgames.com", "www.hubspot.com", "stackoverflow.com", "chatgpt.com", "openai.com")

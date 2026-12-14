@@ -117,7 +117,7 @@ class PageShots {
             compose.onRoot().captureRoboImage(File(out, "$prefix-servers-warp-open.png").path)
             // Its server name page: names a scan found, one the user picked and one that was cut; then while scanning.
             val hour = 3_600_000L
-            val names = Warp.Names("torob.com", true, listOf("torob.com", "api.myket.ir", "www.coursera.org"), mapOf("openai.com" to System.currentTimeMillis() - 2 * hour), mapOf("torob.com" to 1_400L, "api.myket.ir" to 1_900L))
+            val names = Warp.Names("www.chess.com", true, listOf("www.chess.com", "nodejs.org", "www.riotgames.com"), mapOf("openai.com" to System.currentTimeMillis() - 2 * hour), mapOf("www.chess.com" to 1_400L, "nodejs.org" to 1_900L))
             scenario.onActivity { App.model(it).pretendNames(names, null, AppModel.ScanEnd.Done to 3) }
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()

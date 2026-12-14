@@ -31,7 +31,7 @@ class SniListTest {
     fun `the copy in the app is a short, mixed list that starts with the names that worked in Iran`() {
         val bundled = SniList.parse(File("src/main/assets/${SniList.ASSET}").readText())
         assertTrue("${bundled.size}", bundled.size in 80..160)
-        // The five that were clean on the owner's line on 2026-12-14.
+        // The five that were clean on a home line in Iran on 2026-12-14.
         assertEquals(Warp.MASQUE_SNIS.take(5), bundled.take(5))
         // Each kind is near the top, so a batch or two already tries them all.
         val first = bundled.take(18)

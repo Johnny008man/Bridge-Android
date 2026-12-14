@@ -181,7 +181,6 @@
     <string name="fox_recommended_city">Picked by Mozilla</string>
     <string name="fox_test_ping">Test ping</string>
     <string name="fox_testing">Testing…</string>
-    <string name="fox_test_ping_off">Connect with Firefox VPN to measure each location.</string>
     <string name="fox_left">%1$s / %2$s</string>
     <string name="fox_resets">resets in %1$d days</string>
     <string name="fox_unlimited">Unlimited</string>

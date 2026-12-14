@@ -178,7 +178,6 @@
     <string name="fox_recommended_city">انتخاب موزیلا</string>
     <string name="fox_test_ping">تست پینگ</string>
     <string name="fox_testing">در حال تست…</string>
-    <string name="fox_test_ping_off">برای اندازه‌گیری هر لوکیشن با Firefox VPN وصل شوید.</string>
     <string name="fox_left">%1$s از %2$s</string>
     <string name="fox_resets">%1$d روز تا شارژ دوباره</string>
     <string name="fox_unlimited">نامحدود</string>

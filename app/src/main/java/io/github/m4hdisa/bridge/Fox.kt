@@ -217,9 +217,10 @@ class FoxCore private constructor(context: Context) {
             c.connectTimeout = 5_000
             c.readTimeout = timeoutMs
             c.setRequestProperty("X-Local-Token", token)
+            // The core refuses any change that isn't marked JSON, a DELETE with no body too.
+            if (method != "GET") c.setRequestProperty("Content-Type", "application/json")
             if (body != null) {
                 c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
             }
             val code = c.responseCode
@@ -262,9 +263,12 @@ class FoxCore private constructor(context: Context) {
         return shown
     }
 
-    /** Measures each location through the tunnel, so only while Firefox VPN is connected; up to two minutes. */
-    fun pingLocations(): List<Fox.Location> {
-        api("POST", "/api/locations/ping", JSONObject(), 150_000)
+    /**
+     * Measures each location, up to two minutes. Connected, through the tunnel; not connected, the
+     * core takes a pass of its own from the accounts. `fresh` measures the slow ones again too.
+     */
+    fun pingLocations(fresh: Boolean): List<Fox.Location> {
+        api("POST", "/api/locations/ping", JSONObject().put("fresh", fresh), 150_000)
         return locations()
     }
 
@@ -276,6 +280,11 @@ class FoxCore private constructor(context: Context) {
 
     fun signInCancel(id: String) {
         runCatching { api("DELETE", "/api/signin/${enc(id)}") }
+    }
+
+    /** Makes `id` the account in use; a running proxy moves to it. */
+    fun activateAccount(id: String) {
+        api("POST", "/api/accounts/${enc(id)}/activate", JSONObject())
     }
 
     fun removeAccount(id: String) {

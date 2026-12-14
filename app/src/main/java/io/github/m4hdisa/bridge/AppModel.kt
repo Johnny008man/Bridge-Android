@@ -919,6 +919,11 @@ class AppModel(context: Context) {
                 .onSuccess { (accounts, locations) ->
                     ui {
                         foxAccounts = accounts
+                        // Once a run, the locations are measured when the box opens, connected or not, as on Windows.
+                        if (!foxMeasured && accounts.any { it.ready }) {
+                            foxMeasured = true
+                            pingFox(fresh = false)
+                        }
                         if (locations.isNotEmpty()) foxLocations = locations
                         foxError = null
                     }
@@ -947,6 +952,14 @@ class AppModel(context: Context) {
         if (changed && status != VpnState.Status.Stopped) reconnect()
     }
 
+    /** Puts this Mozilla account in use; a connection through Firefox VPN moves to it. */
+    fun activateFoxAccount(id: String) {
+        work.execute {
+            runCatching { foxCore().activateAccount(id) }.onFailure { e -> ui { foxError = foxProblem(e) } }
+            loadFox()
+        }
+    }
+
     fun removeFoxAccount(id: String) {
         work.execute {
             runCatching { foxCore().removeAccount(id) }.onFailure { e -> ui { foxError = foxProblem(e) } }
@@ -954,14 +967,17 @@ class AppModel(context: Context) {
         }
     }
 
-    /** Measures every location through Firefox VPN: only while connected through it, up to two minutes. */
-    fun pingFox() {
-        if (foxPinging || !throughFox) return
+    /** Measures every location, connected or not (signed in), up to two minutes. */
+    private var foxMeasured = false
+
+    fun pingFox(fresh: Boolean = true) {
+        if (foxPinging || foxPretend || foxAccounts?.any { it.ready } != true) return
         foxPinging = true
         work.execute {
-            runCatching { foxCore().pingLocations() }
+            runCatching { foxCore().pingLocations(fresh) }
                 .onSuccess { ui { foxLocations = it } }
-                .onFailure { e -> ui { foxError = foxProblem(e) } }
+                // A measurement Bridge started by itself fails quietly; the saved pings stay.
+                .onFailure { e -> if (fresh) ui { foxError = foxProblem(e) } }
             ui { foxPinging = false }
         }
     }

@@ -127,12 +127,12 @@ internal fun FoxBox(model: AppModel, onSignIn: () -> Unit) {
                     Text(stringResource(R.string.fox_no_account_hint), style = MaterialTheme.typography.bodySmall)
                 }
             } else {
-                for (a in accounts) AccountRow(a) { model.removeFoxAccount(a.id) }
+                for (a in accounts) AccountRow(a, { model.activateFoxAccount(a.id) }) { model.removeFoxAccount(a.id) }
             }
             if (accounts.any { it.ready }) {
                 val connected = model.throughFox
                 SectionRow(stringResource(R.string.fox_location)) {
-                    Pill(Icons.Zap, stringResource(if (model.foxPinging) R.string.fox_testing else R.string.fox_test_ping), enabled = connected && !model.foxPinging) { model.pingFox() }
+                    Pill(Icons.Zap, stringResource(if (model.foxPinging) R.string.fox_testing else R.string.fox_test_ping), enabled = !model.foxPinging) { model.pingFox() }
                 }
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val delay = model.health.delay.takeIf { connected && it > 0 }
@@ -146,7 +146,6 @@ internal fun FoxBox(model: AppModel, onSignIn: () -> Unit) {
                         FoxLocationRow(on, l.code, name, Fox.cityOf(l, name), ping(on, l.pingMs), on && connected) { model.changeFoxLocation(l.code) }
                     }
                 }
-                if (!connected) Text(stringResource(R.string.fox_test_ping_off), style = MaterialTheme.typography.bodySmall)
             }
         }
         Row(Modifier.fillMaxWidth().clip(ItemShape).background(Bridge.muted).padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -207,7 +206,7 @@ private fun ErrorLine(text: String) {
 
 /** One Mozilla account: the one the core uses now is highlighted, with what it has left this month. */
 @Composable
-private fun AccountRow(a: Fox.Account, onRemove: () -> Unit) {
+private fun AccountRow(a: Fox.Account, onPick: () -> Unit, onRemove: () -> Unit) {
     val context = LocalContext.current
     val usage = listOfNotNull(
         when {
@@ -222,6 +221,8 @@ private fun AccountRow(a: Fox.Account, onRemove: () -> Unit) {
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(ItemShape)
             .background(if (a.active) Bridge.primary.copy(alpha = 0.12f) else Color.Transparent)
             .border(1.dp, if (a.active) Bridge.brand.copy(alpha = 0.5f) else Color.Transparent, ItemShape)
+            // Tapping another account puts it in use.
+            .selectable(selected = a.active, enabled = !a.active && !a.needsSignIn, role = Role.RadioButton, onClick = onPick)
             .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

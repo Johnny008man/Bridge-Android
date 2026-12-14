@@ -79,7 +79,8 @@ import java.util.Locale
 @Composable
 fun HomeScreen(model: AppModel, onConnect: () -> Unit, onOpenServers: () -> Unit, onAdd: () -> Unit) {
     val status = model.status
-    val canConnect = model.warpSelected || model.servers.isNotEmpty()
+    // Free WARP and Firefox VPN need no config of the user's own.
+    val canConnect = model.warpSelected || model.foxSelected || model.servers.isNotEmpty()
     val keyState = when (status) {
         VpnState.Status.Running -> KeyState.On
         VpnState.Status.Stopped -> KeyState.Off

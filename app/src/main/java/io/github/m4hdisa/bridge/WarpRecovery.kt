@@ -20,9 +20,11 @@ class WarpRecovery(private val waits: List<Long> = WAITS) {
     /**
      * After each check: true when Bridge should connect again now. `internet` asks whether the
      * phone's own internet works; it is only asked when a try is due, since connecting again
-     * can't help when the whole network is down.
+     * can't help when the whole network is down. `otherName` asks whether Free WARP has another
+     * server name the firewall hasn't cut: then there is something new to try, so no wait. Each one
+     * that fails is marked as cut, so this ends.
      */
-    fun afterCheck(ok: Boolean, now: Long, internet: () -> Boolean): Boolean {
+    fun afterCheck(ok: Boolean, now: Long, internet: () -> Boolean, otherName: () -> Boolean = { false }): Boolean {
         if (ok) {
             failingSince = -1
             tries = 0
@@ -30,7 +32,7 @@ class WarpRecovery(private val waits: List<Long> = WAITS) {
         }
         if (failingSince < 0) failingSince = now
         if (now - failingSince < FAIL_FOR_MS) return false
-        if (tries > 0 && now - lastAt < waits[minOf(tries, waits.lastIndex)]) return false
+        if (tries > 0 && now - lastAt < waits[minOf(tries, waits.lastIndex)] && !otherName()) return false
         if (!internet()) return false
         tries++
         lastAt = now

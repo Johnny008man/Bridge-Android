@@ -162,6 +162,7 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             // The account a public starter one stood in for, made through the tunnel now that it works.
             warp?.let { w -> Thread { runCatching { w.replaceStarterAccount(proxy) } }.apply { isDaemon = true }.start() }
             if (warp != null) watchWarp(clash)
+            refreshNames(clash, proxy)
         } catch (e: FoxException) {
             Log.e(TAG, "Firefox VPN failed", e)
             if (!stopping) cleanUp(getString(e.res))
@@ -255,11 +256,13 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         stopping = true
         VpnState.set(VpnState.Status.Stopping)
         runCatching { warp?.stop() }
+        runCatching { nameFinder?.stop() }
         Thread { synchronized(lock) { cleanUp(error) } }.start()
     }
 
     private fun cleanUp(error: String?) {
         tearDown()
+        runCatching { nameFinder?.stop() }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         VpnState.set(VpnState.Status.Stopped, error)
         stopSelf()
@@ -299,19 +302,72 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
      */
     private fun watchWarp(clash: LocalAccess) {
         val recovery = recovery
+        val runner = warp ?: return
+        val upAt = SystemClock.elapsedRealtime()
         Thread {
+            keepNameReserve(runner)
             while (true) {
                 val until = SystemClock.elapsedRealtime() + WarpRecovery.CHECK_EVERY_MS
                 while (isLive(clash) && SystemClock.elapsedRealtime() < until) Thread.sleep(1_000)
                 if (!isLive(clash)) return@Thread
                 val ok = Clash.delay(clash, "proxy", CHECK_TIMEOUT_MS) > 0
                 if (!isLive(clash)) return@Thread
-                if (!recovery.afterCheck(ok, SystemClock.elapsedRealtime(), ::internetWorks)) continue
+                if (!ok) keepNameReserve(runner)
+                val lived = SystemClock.elapsedRealtime() - upAt
+                if (!recovery.afterCheck(ok, SystemClock.elapsedRealtime(), ::internetWorks) { runner.hasOtherName(lived) }) continue
+                runner.lostTraffic(lived)
                 val tries = recovery.tries
                 warpNote("Free WARP stopped carrying traffic, so Bridge connects it again${if (tries > 1) " (try $tries)" else ""}")
-                connectAgain()
+                connectAgain(clash)
                 return@Thread
             }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
+     * Gets the day's list of server names through the VPN, whichever server it is, since GitHub is
+     * often filtered: ready for when Free WARP needs names. A new connection gets a few seconds first.
+     */
+    private fun refreshNames(clash: LocalAccess, proxy: LocalAccess) {
+        val runner = WarpRunner(this, File(filesDir, WARP_LOG_FILE))
+        if (!runner.available) return
+        Thread {
+            for (wait in listOf(5_000L, 60_000L)) {
+                Thread.sleep(wait)
+                if (!isLive(clash) || runner.refreshNames(quiet = true) { Net.through(proxy, it) }) return@Thread
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** Looks for new server names while connected; it goes on while Free WARP connects again, and ends with the VPN. */
+    @Volatile
+    private var nameFinder: WarpRunner? = null
+    private var namesSearchedAt = -Warp.SNI_SEARCH_EVERY_MS
+
+    /**
+     * When the firewall has cut all but a name or so, runs the SNI finder in the background, on the
+     * phone's own network, while the VPN stays up. If the tunnel in use then still shows a name that
+     * was cut, Free WARP connects again with the best one found. As on Windows (keepSniReserve).
+     */
+    private fun keepNameReserve(inUse: WarpRunner) {
+        val left = inUse.names().clean()
+        val finder = synchronized(this) {
+            val now = SystemClock.elapsedRealtime()
+            if (left.size > Warp.SNI_RESERVE || stopping || nameFinder != null || now - namesSearchedAt < Warp.SNI_SEARCH_EVERY_MS) return
+            namesSearchedAt = now
+            WarpRunner(this, File(filesDir, WARP_LOG_FILE)).also { nameFinder = it }
+        }
+        warpNote("Free WARP: ${if (left.isEmpty()) "every server name was cut" else "only ${left.joinToString()} is left"}, so Bridge looks for new names in the background; the VPN stays connected")
+        Thread {
+            val found = runCatching { finder.findNames() }.getOrDefault(false)
+            synchronized(this) { if (nameFinder === finder) nameFinder = null }
+            val clash = VpnState.session?.clash
+            val name = warp?.sni
+            if (!found || stopping || clash == null || name == null) return@Thread
+            val names = finder.names()
+            if (names.current == name || !names.recentlyCut(name)) return@Thread
+            warpNote("Free WARP: connecting again with ${names.current}, since $name was cut")
+            connectAgain(clash)
         }.apply { isDaemon = true }.start()
     }
 
@@ -342,12 +398,12 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     /**
      * Connects Free WARP again in place: the old connection's parts end and a new one starts, as
      * if the user had connected, but without leaving the notification. A disconnect meanwhile
-     * cancels it like any connect.
+     * cancels it like any connect. `from` is the connection it replaces: one that already ended is left alone.
      */
-    private fun connectAgain() {
+    private fun connectAgain(from: LocalAccess) {
         Thread {
             synchronized(lock) {
-                if (stopping) return@synchronized
+                if (!isLive(from)) return@synchronized
                 tearDown()
                 VpnState.set(VpnState.Status.Starting)
                 runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(getString(R.string.status_starting))) }

@@ -44,6 +44,18 @@ class WarpRunner(private val context: Context, private val log: File) {
     var exit: String? = null
         private set
 
+    /** The server name this tunnel shows the network. */
+    @Volatile
+    var sni: String? = null
+        private set
+
+    /** Whether the tunnel in use lost its traffic at least once, by Aether's own log. */
+    @Volatile
+    private var stalled = false
+
+    @Volatile
+    private var psiphonInside = false
+
     val available get() = isAvailable(context)
 
     private class Won(val method: Warp.Method, val port: Int, val process: Process, val psiphonPort: Int?, val gateway: String?)
@@ -63,6 +75,7 @@ class WarpRunner(private val context: Context, private val log: File) {
         val region = Warp.psiphonRegion(location)
         // The server name in MASQUE's ClientHello: one Iran's firewall hasn't learned (see Warp.MASQUE_SNIS).
         val sni = names().current
+        this.sni = sni
         Warp.fullSpeedRegion(location)?.let { fast -> fullSpeed(fast, progress, sni)?.let { won -> return keep(won, onDied, sni) } }
         val methods = Warp.Method.entries
         // The way and gateway that worked last time go first, alone and without a scan: that
@@ -122,6 +135,7 @@ class WarpRunner(private val context: Context, private val log: File) {
     /** Keeps the winning tunnel, watches it, and returns the port sing-box should use (Psiphon's when it rides along). */
     private fun keep(won: Won, onDied: () -> Unit, sni: String): Int {
         winner = won.process
+        psiphonInside = won.psiphonPort != null
         Thread {
             runCatching { won.process.waitFor() }
             if (!cancelled && winner === won.process) {
@@ -148,12 +162,38 @@ class WarpRunner(private val context: Context, private val log: File) {
      */
     private fun switchName(sni: String): Unit = synchronized(NAMES_LOCK) {
         val names = names()
-        // Another tunnel already moved on.
-        if (names.current != sni) return
-        val next = names.next(sni)
-        if (next == sni) return
-        saveNames(names.copy(sni = next, chosen = false))
-        note("Free WARP: the network keeps dropping the tunnel's traffic, as Iran's firewall does with a server name it has learned; the next connect names $next instead of $sni")
+        val after = names.afterCut(sni)
+        saveNames(after)
+        if (after.current == names.current) return
+        note("Free WARP: the network keeps dropping the tunnel's traffic, as Iran's firewall does with a server name it has learned; the next connect names ${after.current} instead of $sni")
+    }
+
+    /**
+     * The VPN service is about to connect again because nothing comes through, `livedMs` after the
+     * tunnel came up. That is often before Aether itself has noticed twice, so without this the next
+     * tunnel would show the same name and be cut again.
+     */
+    fun lostTraffic(livedMs: Long) {
+        if (blamesName(livedMs)) sni?.let { switchName(it) }
+    }
+
+    /** Whether there is a clean name to try in place of the one that was just cut. */
+    fun hasOtherName(livedMs: Long): Boolean = blamesName(livedMs) && names().clean().any { it != sni }
+
+    /** With Psiphon inside, the fault may be Psiphon's, so the name is only blamed once Aether saw a stall too. */
+    private fun blamesName(livedMs: Long): Boolean = livedMs < Warp.CUT_WITHIN_MS && (!psiphonInside || stalled)
+
+    /** Gets the day's list of server names if the kept one is older (see SniList); `get` fetches a page. True when it is up to date. */
+    fun refreshNames(quiet: Boolean = false, get: (String) -> Page): Boolean {
+        if (SniList.isFresh(dir)) return true
+        return try {
+            val count = SniList.refresh(dir, get)
+            if (!quiet) note("SNI list: $count server names from Bridge's list")
+            true
+        } catch (e: IOException) {
+            if (!quiet) note("SNI list: it didn't come (${e.message}), so Bridge uses the one it has")
+            false
+        }
     }
 
     private sealed interface Verdict {
@@ -174,14 +214,17 @@ class WarpRunner(private val context: Context, private val log: File) {
         if (!available) return false
         dir.mkdirs()
         ensureAccount {}
-        val names = Warp.SNI_FINDER_POOL.distinct()
+        refreshNames { Net.direct(it, LIST_MS) }
+        if (cancelled) return false
+        val names = SniList.pool(names(), SniList.load(dir) { context.assets.open(SniList.ASSET).use { it.readBytes().toString(Charsets.UTF_8) } })
         note("SNI finder: ${names.size} server names, on your own network")
         val works = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
         val tested = java.util.Collections.synchronizedList(mutableListOf<String>())
         val passed = LinkedBlockingQueue<String>()
         val next = java.util.concurrent.atomic.AtomicInteger()
         val passedCount = java.util.concurrent.atomic.AtomicInteger()
-        val enough = { works.size >= Warp.FINDER_ENOUGH }
+        val until = System.currentTimeMillis() + Warp.FINDER_MAX_MS
+        val enough = { works.size >= Warp.FINDER_ENOUGH || System.currentTimeMillis() > until }
         val screeners = List(Warp.SCREEN_PARALLEL) {
             Thread {
                 while (!cancelled && !enough()) {
@@ -421,6 +464,7 @@ class WarpRunner(private val context: Context, private val log: File) {
                     if (exit == null) exit = Warp.exitCountry(text)
                     // The tunnel keeps losing its traffic: what Iran's firewall does to a name it has learned.
                     if (Warp.STALLED.containsMatchIn(text)) {
+                        stalled = true
                         val now = System.currentTimeMillis()
                         while (stalls.isNotEmpty() && now - stalls.first() >= Warp.STALL_WINDOW_MS) stalls.removeFirst()
                         stalls.addLast(now)
@@ -554,6 +598,9 @@ class WarpRunner(private val context: Context, private val log: File) {
         private const val LAST_WAY_FILE = "bridge-warp-last"
         private const val NAMES_FILE = "bridge-warp-names.json"
         private val NAMES_LOCK = Any()
+
+        /** How long each address of the SNI list gets; many networks in Iran never answer for GitHub. */
+        private const val LIST_MS = 8_000
         private const val QUICK_MS = 20_000L
         private val ACCOUNT_LOCK = Any()
         private const val TRACE_URL = "https://www.cloudflare.com/cdn-cgi/trace"

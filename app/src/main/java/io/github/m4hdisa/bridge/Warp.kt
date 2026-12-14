@@ -195,6 +195,19 @@ object Warp {
     const val PROBE_MS = 30_000L
     const val PROBE_EVERY_MS = 5_000L
 
+    /** The finder stops here with what it has; the next run goes on with the names it didn't get to. */
+    const val FINDER_MAX_MS = 8 * 60 * 1000L
+
+    /** A name the firewall cut is passed over for this long, while others are left. */
+    const val CUT_FORGET_MS = 6 * 60 * 60 * 1000L
+
+    /** When this few clean names are left, Bridge looks for new ones in the background, at most this often. As on Windows. */
+    const val SNI_RESERVE = 1
+    const val SNI_SEARCH_EVERY_MS = 30 * 60 * 1000L
+
+    /** A tunnel that stops carrying traffic this soon after connecting was cut for its name. */
+    const val CUT_WITHIN_MS = 3 * 60 * 1000L
+
     /** After a failed connect, the finder doesn't run again sooner than this. */
     const val FINDER_AFTER_FAILURE_MS = 5 * 60 * 1000L
 
@@ -212,42 +225,74 @@ object Warp {
 
     /**
      * Which server name MASQUE uses, kept in Free WARP's folder: the one Bridge moved to or the
-     * user picked (`chosen`), and names a network test found clean, tried first.
+     * user picked (`chosen`), names a network test found clean, tried first, and when the firewall
+     * last cut a name (`cut`).
      */
-    data class Names(val sni: String? = null, val chosen: Boolean = false, val working: List<String> = emptyList()) {
+    data class Names(
+        val sni: String? = null,
+        val chosen: Boolean = false,
+        val working: List<String> = emptyList(),
+        val cut: Map<String, Long> = emptyMap(),
+    ) {
         /** The name to use now: the one picked or moved to, else the first clean one, else Bridge's first. */
         val current: String get() = sni?.takeIf { isHostName(it) } ?: working.firstOrNull { isHostName(it) } ?: MASQUE_SNIS[0]
 
         /** The names to move through, in order: the clean ones a test found, then Bridge's own. */
         val order: List<String> get() = (working.filter { isHostName(it) } + MASQUE_SNIS).distinct()
 
-        fun next(from: String): String = order.let { it[(it.indexOf(from) + 1) % it.size] }
+        fun recentlyCut(name: String, now: Long = System.currentTimeMillis()): Boolean = cut[name]?.let { now - it < CUT_FORGET_MS } == true
+
+        /** The names to move through that the firewall hasn't cut lately. */
+        fun clean(now: Long = System.currentTimeMillis()): List<String> = order.filter { !recentlyCut(it, now) }
+
+        /** The next name after `from` that wasn't cut lately; when every one was, simply the next. */
+        fun next(from: String, now: Long = System.currentTimeMillis()): String {
+            val all = order
+            val start = all.indexOf(from)
+            val round = (1..all.size).map { all[(start + it) % all.size] }
+            return round.firstOrNull { it != from && !recentlyCut(it, now) } ?: round.first()
+        }
+
+        /** `names` marked as cut now, `works` cleared, and marks that are too old dropped. */
+        private fun marks(names: List<String>, works: List<String>, now: Long): Map<String, Long> =
+            cut.filter { (n, at) -> now - at < CUT_FORGET_MS && n !in works } + names.associateWith { now }
+
+        /** The firewall cut a tunnel with `name`: if it is the one in use, the next clean one takes over, even from a name the user picked. */
+        fun afterCut(name: String, now: Long = System.currentTimeMillis()): Names {
+            val marked = copy(cut = marks(listOf(name), emptyList(), now))
+            // Another tunnel, or the finder, already moved on.
+            if (current != name) return marked
+            return marked.copy(sni = marked.next(name, now), chosen = false)
+        }
 
         /**
          * After the SNI finder: `working` (best first) are the names a real tunnel carried, out of
          * `tested`. They go first, then the clean names known before that this run didn't test. The
-         * name in use stays if it wasn't tested or still works; otherwise the best that works takes
+         * name in use stays if it still works, or wasn't tested and wasn't cut lately; otherwise the best that works takes
          * over. As on Windows (save() in diagnoseWarp).
          */
-        fun found(working: List<String>, tested: List<String>): Names {
-            if (working.isEmpty()) return copy(working = this.working.filter { it !in tested })
+        fun found(working: List<String>, tested: List<String>, now: Long = System.currentTimeMillis()): Names {
+            val marks = marks(tested.filter { it !in working }, working, now)
+            if (working.isEmpty()) return copy(working = this.working.filter { it !in tested }, cut = marks)
             val cur = current
-            val keep = cur !in tested || cur in working
+            val keep = cur in working || (cur !in tested && !recentlyCut(cur, now))
             val known = this.working.filter { it !in tested && it !in working }
-            return Names(if (keep) cur else working.first(), keep && chosen, working + known)
+            return Names(if (keep) cur else working.first(), keep && chosen, working + known, marks)
         }
 
         fun toJson(): String = org.json.JSONObject().apply {
             sni?.let { put("sni", it) }
             if (chosen) put("chosen", true)
             put("working", org.json.JSONArray(working))
+            if (cut.isNotEmpty()) put("cut", org.json.JSONObject(cut))
         }.toString()
 
         companion object {
             fun fromJson(text: String): Names {
                 val o = org.json.JSONObject(text)
                 val working = o.optJSONArray("working")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-                return Names(o.optString("sni").ifEmpty { null }, o.optBoolean("chosen"), working.filter { isHostName(it) })
+                val cut = o.optJSONObject("cut")?.let { c -> c.keys().asSequence().filter { isHostName(it) }.associateWith { c.optLong(it) } }.orEmpty()
+                return Names(o.optString("sni").ifEmpty { null }, o.optBoolean("chosen"), working.filter { isHostName(it) }, cut)
             }
         }
     }

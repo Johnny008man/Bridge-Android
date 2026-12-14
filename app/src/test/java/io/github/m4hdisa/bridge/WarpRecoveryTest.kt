@@ -48,6 +48,18 @@ class WarpRecoveryTest {
     }
 
     @Test
+    fun `another clean server name is tried without waiting`() {
+        val r = WarpRecovery()
+        assertFalse(r.afterCheck(false, 0, up))
+        assertTrue(r.afterCheck(false, 15_000, up))
+        assertFalse(r.afterCheck(false, 20_000, up) { true })
+        assertTrue(r.afterCheck(false, 35_000, up) { true })
+        // None left: back to waiting.
+        assertFalse(r.afterCheck(false, 40_000, up) { false })
+        assertFalse(r.afterCheck(false, 55_000, up) { false })
+    }
+
+    @Test
     fun `tries that keep failing wait 1, 2, 5 and then 10 minutes`() {
         val r = WarpRecovery()
         var now = 0L

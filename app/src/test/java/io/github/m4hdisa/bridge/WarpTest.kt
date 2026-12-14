@@ -83,7 +83,7 @@ class WarpTest {
     @Test
     fun aetherNeverWaitsForInput() {
         val args = Warp.args(Warp.Method.H2_FRAGMENT, 40000, "/data/warp/aether.toml")
-        assertEquals(listOf("--masque", "--h2", "--fragment", "-4", "--masque-sni", "chatgpt.com", "--scan", "turbo", "--quick-reconnect", "--bind", "127.0.0.1:40000", "--config", "/data/warp/aether.toml"), args)
+        assertEquals(listOf("--masque", "--h2", "--fragment", "-4", "--masque-sni", "www.chess.com", "--scan", "turbo", "--quick-reconnect", "--bind", "127.0.0.1:40000", "--config", "/data/warp/aether.toml"), args)
         val psiphon = Warp.args(Warp.Method.H2, 40001, "c", Warp.Psiphon("/lib/libpsiphon.so", 40002, "DE"))
         assertTrue(psiphon.containsAll(listOf("--psiphon", "--psiphon-bin", "/lib/libpsiphon.so", "--psiphon-bind", "127.0.0.1:40002", "--psiphon-region", "DE")))
         assertFalse(psiphon.contains("--exit-loc"))
@@ -106,14 +106,14 @@ class WarpTest {
         assertTrue(Warp.args(Warp.Method.H2, 1, "c", sni = "openai.com").containsAll(listOf("--masque-sni", "openai.com")))
         // Bridge's own order, then round again.
         val names = Warp.Names()
-        assertEquals("chatgpt.com", names.current)
-        assertEquals("openai.com", names.next("chatgpt.com"))
-        assertEquals("chatgpt.com", names.next("stackoverflow.com"))
+        assertEquals("www.chess.com", names.current)
+        assertEquals("nodejs.org", names.next("www.chess.com"))
+        assertEquals("www.chess.com", names.next("openai.com"))
         // Clean names a network test found go first; a bad one is never used.
         val found = Warp.Names(working = listOf("medium.com"))
         assertEquals("medium.com", found.current)
-        assertEquals(listOf("medium.com", "chatgpt.com", "openai.com", "stackoverflow.com"), found.order)
-        assertEquals("chatgpt.com", Warp.Names(sni = "not a name; rm -rf").current)
+        assertEquals(listOf("medium.com") + Warp.MASQUE_SNIS, found.order)
+        assertEquals("www.chess.com", Warp.Names(sni = "not a name; rm -rf").current)
         // Kept in Free WARP's folder as JSON.
         val moved = Warp.Names(sni = "openai.com", chosen = true, working = listOf("medium.com"))
         assertEquals(moved, Warp.Names.fromJson(moved.toJson()))

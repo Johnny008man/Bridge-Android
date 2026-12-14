@@ -61,7 +61,7 @@ class PingsTest {
         assertEquals(30_000L, Warp.FINDER_NAME_MS)
         assertEquals(4, Warp.FINDER_ENOUGH)
         assertTrue(Warp.SNI_FINDER_POOL.all { Warp.isHostName(it) })
-        assertEquals(Warp.MASQUE_SNIS, Warp.SNI_FINDER_POOL.take(3))
+        assertEquals(Warp.MASQUE_SNIS, Warp.SNI_FINDER_POOL.take(Warp.MASQUE_SNIS.size))
     }
 
     @Test

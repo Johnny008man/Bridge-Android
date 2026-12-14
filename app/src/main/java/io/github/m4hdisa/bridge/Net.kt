@@ -45,6 +45,62 @@ object Net {
         }
     }
 
+    /**
+     * One small HTTPS request through a local SOCKS5 port with no password (Aether's): true when its
+     * answer came back, within about `timeoutMs`. As quickPing on Windows. The name is looked up at the far end, so
+     * a poisoned DNS here can't spoil it. Never plain http: Android refuses that to anything but the
+     * phone itself (network_security_config.xml), which once made the SNI finder fail every name.
+     */
+    fun pingThroughSocks(port: Int, timeoutMs: Int = 5_000, host: String = "www.google.com", path: String = "/generate_204"): Boolean = try {
+        val until = System.nanoTime() + timeoutMs * 1_000_000L
+        Socket().use { raw ->
+            // What is left of the time, for the socket read next: Android's TLS sockets keep a timeout of their own.
+            fun left(socket: Socket) {
+                socket.soTimeout = ((until - System.nanoTime()) / 1_000_000).toInt().also { if (it <= 0) throw IOException("timed out") }
+            }
+            raw.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+            left(raw)
+            socksConnect(raw, host, 443)
+            left(raw)
+            (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(raw, host, 443, true).use { s ->
+                s as SSLSocket
+                left(s)
+                s.startHandshake()
+                if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, s.session)) throw IOException("wrong certificate")
+                left(s)
+                s.outputStream.write("GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: Bridge\r\nConnection: close\r\n\r\n".toByteArray())
+                s.outputStream.flush()
+                val status = s.inputStream.bufferedReader(Charsets.ISO_8859_1).readLine().orEmpty()
+                Regex("^HTTP/1\\.[01] 204\\b").containsMatchIn(status)
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** SOCKS5 without a password: asks for `host` by name and reads the answer to its end. */
+    internal fun socksConnect(socket: Socket, host: String, port: Int) {
+        val out = socket.outputStream
+        val input = java.io.DataInputStream(socket.inputStream)
+        out.write(byteArrayOf(5, 1, 0))
+        out.flush()
+        if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 0) throw IOException("SOCKS: no way in")
+        val name = host.toByteArray(Charsets.US_ASCII)
+        out.write(byteArrayOf(5, 1, 0, 3, name.size.toByte()) + name + byteArrayOf((port shr 8).toByte(), port.toByte()))
+        out.flush()
+        input.readUnsignedByte()
+        val reply = input.readUnsignedByte()
+        if (reply != 0) throw IOException("SOCKS: refused ($reply)")
+        input.readUnsignedByte()
+        val size = when (val type = input.readUnsignedByte()) {
+            1 -> 4
+            3 -> input.readUnsignedByte()
+            4 -> 16
+            else -> throw IOException("SOCKS: address type $type")
+        }
+        input.readFully(ByteArray(size + 2))
+    }
+
     /** The same request through the VPN's local proxy (HTTP CONNECT with a password). */
     fun through(proxy: LocalAccess, url: String, timeoutMs: Int = 20_000): Page {
         var target = URL(url)

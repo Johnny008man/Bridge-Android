@@ -678,7 +678,7 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         private const val FAKEIP_CACHE = "fakeip-cache.db"
         private const val RESOLVE_TIMEOUT_MS = 5_000L
         private const val CHECK_TIMEOUT_MS = 8_000
-        private val INTERNET_CHECKS = listOf(AppModel.TRACE_URL, "http://connectivitycheck.gstatic.com/generate_204")
+        private val INTERNET_CHECKS = listOf(AppModel.TRACE_URL, "https://connectivitycheck.gstatic.com/generate_204")
         private const val TAG = "Bridge"
         private const val CHANNEL = "vpn"
         private const val NOTIFICATION_ID = 1

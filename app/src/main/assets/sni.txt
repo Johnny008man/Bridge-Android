@@ -1,5 +1,7 @@
-chatgpt.com
-openai.com
+www.chess.com
+nodejs.org
+www.riotgames.com
+www.hubspot.com
 stackoverflow.com
 torob.com
 alibaba.ir
@@ -53,6 +55,8 @@ hcaptcha.com
 zoom.us
 epicgames.com
 www.sofascore.com
+chatgpt.com
+openai.com
 assets.myket.ir
 app.alibaba.ir
 cdn.alibaba.ir
@@ -103,15 +107,11 @@ www.deepl.com
 www.npmjs.com
 www.zendesk.com
 www.fiverr.com
-www.hubspot.com
 www.namecheap.com
 shopify.com
 www.alibaba.com
 aliexpress.com
 www.trendyol.com
-www.chess.com
-www.riotgames.com
-nodejs.org
 jquery.com
 www.who.int
 www.doi.org

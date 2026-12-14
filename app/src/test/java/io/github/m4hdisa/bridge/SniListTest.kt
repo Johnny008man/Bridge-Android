@@ -31,7 +31,8 @@ class SniListTest {
     fun `the copy in the app is a short, mixed list that starts with the names that worked in Iran`() {
         val bundled = SniList.parse(File("src/main/assets/${SniList.ASSET}").readText())
         assertTrue("${bundled.size}", bundled.size in 80..160)
-        assertEquals(Warp.MASQUE_SNIS, bundled.take(3))
+        // The five that were clean on the owner's line on 2026-12-14.
+        assertEquals(Warp.MASQUE_SNIS.take(5), bundled.take(5))
         // Each kind is near the top, so a batch or two already tries them all.
         val first = bundled.take(18)
         assertTrue(first.any { it.endsWith(".ir") && it.count { c -> c == '.' } == 1 })
@@ -72,18 +73,19 @@ class SniListTest {
 
     @Test
     fun `a name that was cut is passed over for six hours`() {
-        val first = Warp.Names().afterCut("chatgpt.com", now)
-        assertEquals("openai.com", first.current)
-        val second = first.afterCut("openai.com", now)
-        assertEquals("stackoverflow.com", second.current)
-        assertEquals(listOf("stackoverflow.com"), second.clean(now))
+        val own = Warp.MASQUE_SNIS
+        val first = Warp.Names().afterCut(own[0], now)
+        assertEquals(own[1], first.current)
+        val second = own.dropLast(1).fold(Warp.Names()) { names, name -> names.afterCut(name, now) }
+        assertEquals(own.last(), second.current)
+        assertEquals(listOf(own.last()), second.clean(now))
         // A tunnel still showing an older name only adds a mark.
-        assertEquals("stackoverflow.com", second.afterCut("chatgpt.com", now).current)
+        assertEquals(own.last(), second.afterCut(own[0], now).current)
         // All cut: it goes round rather than stopping.
-        val third = second.afterCut("stackoverflow.com", now)
+        val third = second.afterCut(own.last(), now)
         assertTrue(third.clean(now).isEmpty())
-        assertEquals("chatgpt.com", third.current)
-        assertEquals(3, third.clean(now + 7 * hour).size)
+        assertEquals(own[0], third.current)
+        assertEquals(own.size, third.clean(now + 7 * hour).size)
         assertEquals(third, Warp.Names.fromJson(third.toJson()))
     }
 
@@ -97,7 +99,7 @@ class SniListTest {
 
     @Test
     fun `names the finder found take over from one that was cut`() {
-        val cut = Warp.Names().afterCut("chatgpt.com", now).afterCut("openai.com", now).afterCut("stackoverflow.com", now)
+        val cut = Warp.MASQUE_SNIS.fold(Warp.Names()) { names, name -> names.afterCut(name, now) }
         val after = cut.found(listOf("torob.com"), tested = listOf("torob.com", "alibaba.ir"), now = now)
         assertEquals("torob.com", after.current)
         assertTrue(after.recentlyCut("alibaba.ir", now))
@@ -124,7 +126,7 @@ class SniListTest {
     fun `the SNI page lists clean names first and cut ones last`() {
         val names = Warp.Names(working = listOf("torob.com", "claude.ai"), cut = mapOf("claude.ai" to now - hour, "never.example.com" to now - hour), took = mapOf("torob.com" to 1_400L)).pick("my.example.com", now)
         val listed = names.listed(now)
-        assertEquals(listOf("torob.com", "chatgpt.com", "openai.com", "stackoverflow.com", "my.example.com", "claude.ai"), listed.map { it.name })
+        assertEquals(listOf("torob.com") + Warp.MASQUE_SNIS + listOf("my.example.com", "claude.ai"), listed.map { it.name })
         assertEquals(Warp.Listed("torob.com", true, 1_400L, null), listed.first())
         assertEquals(Warp.Listed("claude.ai", true, null, now - hour), listed.last())
     }
@@ -134,5 +136,51 @@ class SniListTest {
         assertEquals("torob.com", Warp.typedName(" https://Torob.com/search?q=1 "))
         assertEquals("api.myket.ir", Warp.typedName("api.myket.ir."))
         for (bad in listOf("", "torob", "torob com", "--config", "1.1.1.1", "سایت.com")) assertEquals(bad, null, Warp.typedName(bad))
+    }
+
+    @Test
+    fun `marks from the versions whose finder failed every name on a phone are dropped`() {
+        val old = """{"sni":"openai.com","working":["torob.com"],"cut":{"www.chess.com":$now,"chatgpt.com":$now}}"""
+        assertEquals(Warp.Names(working = listOf("torob.com")), Warp.Names.fromJson(old))
+        // A name the user picked stays.
+        assertEquals(Warp.Names("openai.com", true), Warp.Names.fromJson("""{"sni":"openai.com","chosen":true,"working":[],"cut":{"openai.com":$now}}"""))
+    }
+
+    /** Android refuses plain http to anything but the phone itself (network_security_config.xml), and no test on this machine would notice. */
+    @Test
+    fun `nothing in Bridge asks the internet over plain http`() {
+        val plain = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { f -> f.readLines().map { f.name to it } }
+            .filter { (_, line) -> Regex("\"http://(?!127\\.0\\.0\\.1|localhost)[a-z0-9]").containsMatchIn(line) }.toList()
+        assertEquals(emptyList<Pair<String, String>>(), plain)
+    }
+
+    @Test
+    fun `a SOCKS port that doesn't let the request through is no answer`() {
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val asked = java.util.concurrent.LinkedBlockingQueue<String>()
+            Thread {
+                runCatching {
+                    server.accept().use { s ->
+                        val input = java.io.DataInputStream(s.inputStream)
+                        input.readFully(ByteArray(3))
+                        s.outputStream.write(byteArrayOf(5, 0))
+                        val head = ByteArray(5).also { input.readFully(it) }
+                        asked += String(ByteArray(head[4].toInt()).also { input.readFully(it) }) + ":" + input.readUnsignedShort()
+                        s.outputStream.write(byteArrayOf(5, 5, 0, 1, 0, 0, 0, 0, 0, 0))
+                    }
+                }
+            }.start()
+            assertFalse(Net.pingThroughSocks(server.localPort))
+            // Asked by name, so this network's DNS has no say.
+            assertEquals("www.google.com:443", asked.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
+
+    /** With BRIDGE_SOCKS, the port of a real Aether tunnel on this machine: the finder's check gets through it. */
+    @Test
+    fun `a real tunnel answers`() {
+        val port = System.getenv("BRIDGE_SOCKS")?.toInt()
+        org.junit.Assume.assumeTrue("set BRIDGE_SOCKS to a tunnel's port", port != null)
+        assertTrue(Net.pingThroughSocks(port!!))
     }
 }

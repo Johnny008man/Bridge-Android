@@ -146,11 +146,12 @@ object Warp {
     /**
      * Server names MASQUE can put in its ClientHello, in the order Bridge tries them, in place of
      * Aether's www.cloudflare.com. Since December 2026 Iran's firewall lets an HTTP/2 MASQUE tunnel
-     * that names www.cloudflare.com connect, then drops its traffic within seconds. It behaves like
-     * a short allow-list: on TCI (2026-12-07) only these three carried traffic. When the firewall
-     * learns the one in use, Bridge moves on to the next. The same list as Windows.
+     * that names www.cloudflare.com connect, then drops its traffic within seconds. When it learns
+     * the one in use, Bridge moves on to the next. First the five that Windows' finder found clean on
+     * the owner's line in Iran on 2026-12-14, when chatgpt.com and openai.com no longer were; those
+     * two had carried traffic on TCI a week before.
      */
-    val MASQUE_SNIS = listOf("chatgpt.com", "openai.com", "stackoverflow.com")
+    val MASQUE_SNIS = listOf("www.chess.com", "nodejs.org", "www.riotgames.com", "www.hubspot.com", "stackoverflow.com", "chatgpt.com", "openai.com")
 
     /**
      * Iranian sites that Cloudflare serves at the WARP addresses (checked 2026-12-14: 16 of about
@@ -164,7 +165,7 @@ object Warp {
     )
 
     /**
-     * The SNI finder's long list, the same as Windows (SNI_FINDER_POOL in src/main/warp.ts): Bridge's
+     * The SNI finder's list when there is no other, much as on Windows (SNI_FINDER_POOL in src/main/warp.ts): Bridge's
      * own names, then sites served by Cloudflare that Iran's firewall may keep open. A quick TLS
      * check at a WARP address drops the ones Cloudflare doesn't serve or the firewall resets; only
      * the rest get a real tunnel. Names that were cut on TCI are left out.
@@ -301,6 +302,7 @@ object Warp {
         }
 
         fun toJson(): String = org.json.JSONObject().apply {
+            put("v", VERSION)
             sni?.let { put("sni", it) }
             if (chosen) put("chosen", true)
             put("working", org.json.JSONArray(working))
@@ -309,11 +311,19 @@ object Warp {
         }.toString()
 
         companion object {
+            private const val VERSION = 2
+
+            /**
+             * Before version 2 the finder's own check never worked on a phone, so it marked clean names
+             * as cut and moved on from them: only what the user picked and what worked is read from those.
+             */
             fun fromJson(text: String): Names {
                 val o = org.json.JSONObject(text)
                 val working = o.optJSONArray("working")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                 fun numbers(key: String) = o.optJSONObject(key)?.let { c -> c.keys().asSequence().filter { isHostName(it) }.associateWith { c.optLong(it) } }.orEmpty()
-                return Names(o.optString("sni").ifEmpty { null }, o.optBoolean("chosen"), working.filter { isHostName(it) }, numbers("cut"), numbers("took"))
+                val chosen = o.optBoolean("chosen")
+                val sound = o.optInt("v", 1) >= VERSION
+                return Names(o.optString("sni").ifEmpty { null }.takeIf { sound || chosen }, chosen, working.filter { isHostName(it) }, if (sound) numbers("cut") else emptyMap(), numbers("took"))
             }
         }
     }

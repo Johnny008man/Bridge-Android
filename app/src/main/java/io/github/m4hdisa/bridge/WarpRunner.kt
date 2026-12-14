@@ -349,6 +349,8 @@ class WarpRunner(private val context: Context, private val log: File) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     s.sslParameters = s.sslParameters.apply { serverNames = listOf(javax.net.ssl.SNIHostName(name)) }
                 }
+                // Android's TLS sockets keep a timeout of their own; without it a silenced name would hang the scan.
+                s.soTimeout = Warp.SCREEN_MS
                 s.startHandshake()
                 HttpsURLConnection.getDefaultHostnameVerifier().verify(name, s.session)
             }
@@ -384,8 +386,8 @@ class WarpRunner(private val context: Context, private val log: File) {
             while (System.currentTimeMillis() - t0 < Warp.PROBE_MS) {
                 if (cancelled) return Verdict.Stopped
                 val at = System.currentTimeMillis()
-                if (!quickPing(port)) {
-                    note("SNI finder: $name connected, then was cut after ${lastOk / 1000} s")
+                if (!Net.pingThroughSocks(port)) {
+                    note("SNI finder: $name ${if (lastOk > 0) "connected, then was cut after ${lastOk / 1000} s" else "connected, but nothing came through"}")
                     return Verdict.Fails
                 }
                 lastOk = System.currentTimeMillis() - t0
@@ -397,20 +399,6 @@ class WarpRunner(private val context: Context, private val log: File) {
             process.destroy()
             processes -= process
         }
-    }
-
-    /** One small request through the local SOCKS port: true when it came back. */
-    private fun quickPing(port: Int): Boolean = try {
-        val connection = URL("http://www.google.com/generate_204").openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))) as java.net.HttpURLConnection
-        try {
-            connection.connectTimeout = 5_000
-            connection.readTimeout = 5_000
-            connection.responseCode == 204
-        } finally {
-            connection.disconnect()
-        }
-    } catch (_: Exception) {
-        false
     }
 
     /** Stops every Aether this runner started (each stops its own Psiphon). */

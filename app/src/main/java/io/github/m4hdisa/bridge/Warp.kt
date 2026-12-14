@@ -130,18 +130,31 @@ object Warp {
     val MASQUE_SNIS = listOf("chatgpt.com", "openai.com", "stackoverflow.com")
 
     /**
+     * Iranian sites that Cloudflare serves at the WARP addresses (checked 2026-12-14: 16 of about
+     * 150 popular Iranian sites; the rest are on ArvanCloud or Iranian servers, so they can't carry
+     * a tunnel). The firewall may let a home-grown name through where it cuts foreign ones. The
+     * same list as Windows (IRANIAN_SNIS in src/main/warp.ts).
+     */
+    val IRANIAN_SNIS = listOf(
+        "torob.com", "alibaba.ir", "sheypoor.com", "myket.ir", "technolife.ir", "jabama.com", "ninisite.com", "tgju.org",
+        "footballi.net", "blogfa.com", "p30download.ir", "beytoote.com", "parspack.com", "hamyarwp.com", "dgkala.com", "exir.io",
+    )
+
+    /**
      * The SNI finder's long list, the same as Windows (SNI_FINDER_POOL in src/main/warp.ts): Bridge's
      * own names, then sites served by Cloudflare that Iran's firewall may keep open. A quick TLS
      * check at a WARP address drops the ones Cloudflare doesn't serve or the firewall resets; only
      * the rest get a real tunnel. Names that were cut on TCI are left out.
      */
-    val SNI_FINDER_POOL = MASQUE_SNIS + listOf(
+    val SNI_FINDER_POOL = (MASQUE_SNIS + listOf(
         "claude.ai", "www.perplexity.ai", "medium.com", "www.coursera.org", "www.indeed.com", "hcaptcha.com", "www.zendesk.com",
-        "www.fiverr.com", "unpkg.com", "auth.openai.com", "cdn.openai.com", "platform.openai.com", "sora.com", "superuser.com",
+        "www.fiverr.com", "unpkg.com",
+    ) + IRANIAN_SNIS + listOf(
+        "auth.openai.com", "cdn.openai.com", "platform.openai.com", "sora.com", "superuser.com",
         "serverfault.com", "askubuntu.com", "stackexchange.com", "math.stackexchange.com", "www.namecheap.com", "www.npmjs.com",
         "www.hubspot.com", "www.udemy.com", "www.patreon.com", "www.glassdoor.com", "www.wattpad.com", "www.grammarly.com",
         "character.ai", "poe.com", "www.mediafire.com", "www.crunchyroll.com", "www.khanacademy.org", "www.duolingo.com", "www.deepl.com",
-    )
+    )).distinct()
 
     /** A WARP address the finder's TLS check goes to. */
     const val FINDER_ADDRESS = "162.159.198.1"

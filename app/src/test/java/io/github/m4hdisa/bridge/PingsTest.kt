@@ -63,4 +63,12 @@ class PingsTest {
         assertTrue(Warp.SNI_FINDER_POOL.all { Warp.isHostName(it) })
         assertEquals(Warp.MASQUE_SNIS, Warp.SNI_FINDER_POOL.take(3))
     }
+
+    @Test
+    fun `the finder also tries the Iranian sites Cloudflare serves, once each`() {
+        assertEquals(16, Warp.IRANIAN_SNIS.size)
+        assertTrue(Warp.SNI_FINDER_POOL.containsAll(Warp.IRANIAN_SNIS))
+        assertEquals(Warp.SNI_FINDER_POOL.distinct(), Warp.SNI_FINDER_POOL)
+        assertTrue(Warp.SNI_FINDER_POOL.indexOf("torob.com") > Warp.SNI_FINDER_POOL.indexOf("unpkg.com"))
+    }
 }

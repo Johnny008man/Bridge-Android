@@ -134,11 +134,30 @@ class WarpTest {
         assertNull(Warp.psiphonRegion(Warp.ANY))
         assertNull(Warp.psiphonRegion(Warp.IRAN))
         assertEquals("JP", Warp.psiphonRegion("JP"))
-        assertEquals(listOf("", "auto", "IR") + Warp.PSIPHON_REGIONS, Warp.LOCATIONS)
+        assertEquals(listOf("", "auto", "IR", "fast:DE") + Warp.PSIPHON_REGIONS, Warp.LOCATIONS)
         // Something this version doesn't offer is Fastest.
         assertEquals(Warp.FASTEST, Warp.location(null))
         assertEquals(Warp.FASTEST, Warp.location("XX"))
         assertEquals("SG", Warp.location("SG"))
+    }
+
+    @Test
+    fun germanyAtFullSpeedIsWarpAloneWithItsHandshakeThroughPsiphon() {
+        // As on Windows: "fast:DE" is WARP alone, only Germany, and keeps its flag.
+        assertEquals("DE", Warp.fullSpeedRegion("fast:DE"))
+        assertNull(Warp.fullSpeedRegion("fast:NL"))
+        assertNull(Warp.fullSpeedRegion("DE"))
+        assertFalse(Warp.usesPsiphon("fast:DE"))
+        assertNull(Warp.psiphonRegion("fast:DE"))
+        assertEquals("DE", Warp.flagCode("fast:DE"))
+        assertEquals("fast:DE", Warp.location("fast:DE"))
+        val handoff = Warp.Handoff("/lib/libpsiphon.so", "DE")
+        val h3 = Warp.args(Warp.Method.H3, 40000, "c.toml", handoff = handoff)
+        val at = h3.indexOf("--handshake-via")
+        assertEquals(listOf("--handshake-via", "DE", "--psiphon-bin", "/lib/libpsiphon.so"), h3.subList(at, at + 4))
+        // Only HTTP/3 can move its handshake, and never beside Psiphon inside WARP.
+        assertFalse("--handshake-via" in Warp.args(Warp.Method.H2, 40000, "c.toml", handoff = handoff))
+        assertFalse("--handshake-via" in Warp.args(Warp.Method.H3, 40000, "c.toml", Warp.Psiphon("/p", 40001, "DE"), handoff = handoff))
     }
 
     private fun shareLink(identity: String): String {

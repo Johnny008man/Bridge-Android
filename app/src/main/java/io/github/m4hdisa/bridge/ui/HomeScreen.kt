@@ -350,7 +350,13 @@ private fun ServerBox(model: AppModel, onOpen: () -> Unit) {
                 fox -> TitleAndLine(stringResource(R.string.fox_name), foxLine(model), Modifier.weight(1f))
                 warp -> TitleAndLine(
                     stringResource(R.string.warp_name),
-                    warpLocationName(model.warpLocation).let { if (Warp.usesPsiphon(model.warpLocation)) "$it · ${stringResource(R.string.warp_through_psiphon)}" else it },
+                    warpLocationName(model.warpLocation).let {
+                        when {
+                            Warp.usesPsiphon(model.warpLocation) -> "$it · ${stringResource(R.string.warp_through_psiphon)}"
+                            Warp.fullSpeedRegion(model.warpLocation) != null -> "$it · ${stringResource(R.string.warp_full_speed_note)}"
+                            else -> it
+                        }
+                    },
                     Modifier.weight(1f),
                 )
                 auto -> TitleAndLine(

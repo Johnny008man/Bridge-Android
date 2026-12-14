@@ -64,6 +64,9 @@ private const val PING_TRIES = 2
 /** How long after connecting through Firefox VPN its locations are measured, so connecting gets the line first. */
 private const val FOX_PING_AFTER_MS = 5_000L
 
+/** Opening Firefox VPN's box measures its locations by itself at most this often. */
+private const val FOX_PING_EVERY_MS = 10 * 60 * 1000L
+
 /** How long after Bridge opens the Telegram channel is offered, as on Windows. */
 private const val TELEGRAM_AFTER_MS = 8_000L
 
@@ -919,11 +922,8 @@ class AppModel(context: Context) {
                 .onSuccess { (accounts, locations) ->
                     ui {
                         foxAccounts = accounts
-                        // Once a run, the locations are measured when the box opens, connected or not, as on Windows.
-                        if (!foxMeasured && accounts.any { it.ready }) {
-                            foxMeasured = true
-                            pingFox(fresh = false)
-                        }
+                        // Opening the box measures the locations by itself, connected or not, at most every 10 minutes, as on Windows.
+                        if (accounts.any { it.ready } && System.currentTimeMillis() - foxMeasuredAt >= FOX_PING_EVERY_MS) pingFox(fresh = false)
                         if (locations.isNotEmpty()) foxLocations = locations
                         foxError = null
                     }
@@ -968,10 +968,11 @@ class AppModel(context: Context) {
     }
 
     /** Measures every location, connected or not (signed in), up to two minutes. */
-    private var foxMeasured = false
+    private var foxMeasuredAt = 0L
 
     fun pingFox(fresh: Boolean = true) {
         if (foxPinging || foxPretend || foxAccounts?.any { it.ready } != true) return
+        foxMeasuredAt = System.currentTimeMillis()
         foxPinging = true
         work.execute {
             runCatching { foxCore().pingLocations(fresh) }

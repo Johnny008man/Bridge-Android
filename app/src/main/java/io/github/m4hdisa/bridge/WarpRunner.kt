@@ -63,6 +63,7 @@ class WarpRunner(private val context: Context, private val log: File) {
         val region = Warp.psiphonRegion(location)
         // The server name in MASQUE's ClientHello: one Iran's firewall hasn't learned (see Warp.MASQUE_SNIS).
         val sni = names().current
+        Warp.fullSpeedRegion(location)?.let { fast -> fullSpeed(fast, progress, sni)?.let { won -> return keep(won, onDied, sni) } }
         val methods = Warp.Method.entries
         // The way and gateway that worked last time go first, alone and without a scan: that
         // takes seconds. Only if they don't work any more is every way tried.
@@ -97,6 +98,25 @@ class WarpRunner(private val context: Context, private val log: File) {
         note("Psiphon didn't connect through WARP within ${PSIPHON_READY_MS / 1000} s, so Bridge connects with Fastest (WARP alone) instead")
         exit = null
         return won.port
+    }
+
+    /**
+     * An exit in `region` at full speed: HTTP/3 alone, whose handshake Aether makes through Psiphon
+     * there before moving the tunnel to this line (see Warp.FULL_SPEED). Null where UDP is blocked
+     * or Psiphon doesn't start: Bridge then connects with Fastest, as with Psiphon inside WARP.
+     */
+    private fun fullSpeed(region: String, progress: (Int) -> Unit, sni: String): Won? {
+        if (!psiphonBin.exists()) return null
+        note("Free WARP: exit in $region at full speed. Only the HTTP/3 handshake goes through Psiphon in $region; then the tunnel moves to your own line")
+        return try {
+            // A saved gateway may be another method's, so HTTP/3 scans for its own.
+            race(listOf(Warp.Method.H3), false, null, progress, sni, timeoutMs = HANDOFF_MS, handoff = Warp.Handoff(psiphonBin.path, region), searching = R.string.progress_handoff)
+        } catch (e: WarpException) {
+            checkCancelled()
+            note("Free WARP: no exit in $region at full speed on this network now (${e.message}), so Bridge connects with Fastest (WARP alone) instead")
+            progress(R.string.progress_fastest_instead)
+            null
+        }
     }
 
     /** Keeps the winning tunnel, watches it, and returns the port sing-box should use (Psiphon's when it rides along). */
@@ -383,14 +403,16 @@ class WarpRunner(private val context: Context, private val log: File) {
         sni: String,
         peer: String? = null,
         timeoutMs: Long = ATTEMPT_MS,
+        handoff: Warp.Handoff? = null,
+        searching: Int = R.string.progress_warp_search,
     ): Won {
         val results = LinkedBlockingQueue<Any>()
         if (peer == null) note("Free WARP: looking for a way through (${methods.joinToString { it.label }})")
-        progress(if (peer != null) R.string.progress_starting else R.string.progress_warp_search)
+        progress(if (peer != null) R.string.progress_starting else searching)
         for (method in methods) {
             val port = freePort()
             val psiphonPort = if (psiphon) freePort() else null
-            val args = Warp.args(method, port, config, psiphonPort?.let { Warp.Psiphon(psiphonBin.path, it, region) }, peer, sni)
+            val args = Warp.args(method, port, config, psiphonPort?.let { Warp.Psiphon(psiphonBin.path, it, region) }, peer, sni, handoff)
             var won = false
             var gateway: String? = null
             val stalls = ArrayDeque<Long>()
@@ -538,6 +560,9 @@ class WarpRunner(private val context: Context, private val log: File) {
         private const val ATTEMPT_MS = 75_000L
         private const val REGISTER_MS = 90_000L
         private const val PSIPHON_READY_MS = 90_000L
+
+        /** With a full-speed exit abroad, Psiphon has to start in that country before the handshake. */
+        private const val HANDOFF_MS = 180_000L
 
         fun isAvailable(context: Context) =
             Build.VERSION.SDK_INT >= Warp.MIN_SDK && File(context.applicationInfo.nativeLibraryDir, "libaether.so").exists()

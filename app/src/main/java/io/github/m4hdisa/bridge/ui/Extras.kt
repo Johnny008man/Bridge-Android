@@ -149,7 +149,7 @@ private fun IranStripes(modifier: Modifier) {
 fun warpLocationName(location: String): String = when (location) {
     io.github.m4hdisa.bridge.Warp.FASTEST -> stringResource(R.string.warp_fastest)
     io.github.m4hdisa.bridge.Warp.ANY -> stringResource(R.string.warp_any)
-    else -> countryName(location)
+    else -> countryName(io.github.m4hdisa.bridge.Warp.flagCode(location))
 }
 
 /** What Free WARP's mark shows: where it really leaves from while connected through it, else the chosen location. */
@@ -166,7 +166,7 @@ const val RECOMMENDED_MARK = "recommended"
 fun warpMarkCode(location: String): String? = when (location) {
     io.github.m4hdisa.bridge.Warp.FASTEST -> FASTEST_MARK
     io.github.m4hdisa.bridge.Warp.ANY -> null
-    else -> location
+    else -> io.github.m4hdisa.bridge.Warp.flagCode(location)
 }
 
 /** A country's flag cut to a circle; a globe without a country, a lightning bolt for FASTEST_MARK. */

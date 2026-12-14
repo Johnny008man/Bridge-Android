@@ -1,5 +1,9 @@
 package io.github.m4hdisa.bridge.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -146,6 +150,7 @@ internal fun FoxBox(model: AppModel, onSignIn: () -> Unit) {
                         FoxLocationRow(on, l.code, name, Fox.cityOf(l, name), ping(on, l.pingMs), on && connected) { model.changeFoxLocation(l.code) }
                     }
                 }
+                Text(stringResource(R.string.fox_test_ping_hint), style = MaterialTheme.typography.bodySmall)
             }
         }
         Row(Modifier.fillMaxWidth().clip(ItemShape).background(Bridge.muted).padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -429,7 +434,8 @@ fun FoxSignInSheet(model: AppModel, onClose: () -> Unit) {
     val fieldColors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Bridge.brand, unfocusedBorderColor = Bridge.input, cursorColor = Bridge.brand)
     val ltr = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr)
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // A little more room between the parts than a list has, as on Windows.
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FoxMark(28)
             Spacer(Modifier.width(10.dp))
@@ -457,7 +463,7 @@ fun FoxSignInSheet(model: AppModel, onClose: () -> Unit) {
         }
         notice?.takeIf { current != null }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Bridge.warning) }
         if (question != null) {
-            Text(stringResource(question), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(question), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal, lineHeight = 22.sp))
             current.captcha?.let { data ->
                 val picture = remember(data) {
                     runCatching {
@@ -466,11 +472,20 @@ fun FoxSignInSheet(model: AppModel, onClose: () -> Unit) {
                     }.getOrNull()
                 }
                 if (picture != null) {
-                    Image(picture, null, Modifier.height(64.dp).clip(RoundedCornerShape(10.dp)).background(Bridge.muted))
+                    // Mozilla's picture is small; it spans the sheet so its letters can be read.
+                    Image(
+                        picture,
+                        null,
+                        Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(12.dp)).background(Bridge.muted).padding(8.dp),
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None,
+                    )
                 }
             }
             OutlinedTextField(
-                answer, { answer = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = ltr,
+                answer, { answer = it }, Modifier.fillMaxWidth(), singleLine = true,
+                // Large, centered and evenly spaced, so each character of the answer is clear.
+                textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = GeistMono, letterSpacing = 4.sp, textAlign = TextAlign.Center, textDirection = TextDirection.Ltr),
                 keyboardOptions = KeyboardOptions(keyboardType = if (current.step == "need_captcha") KeyboardType.Ascii else KeyboardType.Number, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (!busy && answer.isNotBlank()) reply() }), colors = fieldColors,
             )
@@ -488,7 +503,7 @@ fun FoxSignInSheet(model: AppModel, onClose: () -> Unit) {
             }
             Text(stringResource(R.string.fox_make_note), style = MaterialTheme.typography.bodySmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FillButton(stringResource(R.string.cancel), null, { close() }, Modifier.weight(1f))
             if (current == null || question != null) {
                 val ready = if (current == null) email.contains('@') && password.isNotEmpty() else answer.isNotBlank()

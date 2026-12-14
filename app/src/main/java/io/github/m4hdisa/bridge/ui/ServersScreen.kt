@@ -417,11 +417,16 @@ private fun WarpLocations(model: AppModel) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val perRow = if (maxWidth < 330.dp) 1 else 2
             Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (row in (listOf(Warp.IRAN) + Warp.PSIPHON_REGIONS).chunked(perRow)) {
+                for (row in Warp.LOCATIONS.drop(2).chunked(perRow)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (code in row) {
-                            val warpOnly = code == Warp.IRAN
-                            CountryChip(chosen == code, code, if (warpOnly) stringResource(R.string.warp_only) else "Psiphon", warpOnly, Modifier.weight(1f), ping) { model.changeWarpLocation(code) }
+                        for (location in row) {
+                            val fast = Warp.fullSpeedRegion(location) != null
+                            val note = when {
+                                location == Warp.IRAN -> stringResource(R.string.warp_only)
+                                fast -> stringResource(R.string.warp_full_speed_note)
+                                else -> "Psiphon"
+                            }
+                            CountryChip(chosen == location, Warp.flagCode(location), note, !Warp.usesPsiphon(location), Modifier.weight(1f), ping) { model.changeWarpLocation(location) }
                         }
                         if (row.size < perRow) Spacer(Modifier.weight(1f))
                     }
@@ -432,7 +437,11 @@ private fun WarpLocations(model: AppModel) {
             Icon(Icons.Info, null, Modifier.padding(top = 1.dp).size(18.dp), tint = Bridge.brand)
             Spacer(Modifier.width(10.dp))
             Column {
-                if (Warp.usesPsiphon(model.warpLocation)) {
+                if (Warp.fullSpeedRegion(model.warpLocation) != null) {
+                    Text(stringResource(R.string.warp_full_speed_hint), style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.warp_full_speed_fallback), style = MaterialTheme.typography.bodySmall, color = Bridge.foreground)
+                } else if (Warp.usesPsiphon(model.warpLocation)) {
                     Text(stringResource(R.string.warp_psiphon_hint), style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(6.dp))
                     Text(stringResource(R.string.warp_fallback_hint), style = MaterialTheme.typography.bodySmall, color = Bridge.foreground)

@@ -40,11 +40,27 @@ object Warp {
     const val IRAN = "IR"
     const val ANY = "auto"
 
-    /** Every location in the order offered: the two that pick for you, then Iran, then Psiphon's countries. */
-    val LOCATIONS = listOf(FASTEST, ANY, IRAN) + PSIPHON_REGIONS
+    /**
+     * An exit abroad at full speed (Aether's --handshake-via): only the HTTP/3 handshake goes
+     * through Psiphon in that country, then the same tunnel moves to the user's own line, and
+     * Cloudflare keeps the country it saw at the handshake. From Iran, which lands on Cloudflare's
+     * Frankfurt node, only Germany works. Needs UDP. The same values as Windows (WARP_FULL_SPEED).
+     */
+    const val FULL_SPEED = "fast:"
+    val FULL_SPEED_REGIONS = listOf("DE")
 
-    /** Whether this location leaves through Psiphon. */
-    fun usesPsiphon(location: String): Boolean = location != FASTEST && location != IRAN
+    /** The country of a full-speed exit, or null for any other location. */
+    fun fullSpeedRegion(location: String): String? =
+        location.takeIf { it.startsWith(FULL_SPEED) }?.removePrefix(FULL_SPEED)?.takeIf { it in FULL_SPEED_REGIONS }
+
+    /** Every location in the order offered: the two that pick for you, then Iran, Germany at full speed, then Psiphon's countries. */
+    val LOCATIONS = listOf(FASTEST, ANY, IRAN) + FULL_SPEED_REGIONS.map { FULL_SPEED + it } + PSIPHON_REGIONS
+
+    /** Whether this location leaves through Psiphon carried inside WARP. */
+    fun usesPsiphon(location: String): Boolean = location != FASTEST && location != IRAN && fullSpeedRegion(location) == null
+
+    /** The country a location's flag shows: a full-speed exit's own, else the location. */
+    fun flagCode(location: String): String = fullSpeedRegion(location) ?: location
 
     /** The country asked of Psiphon for a location, or null for any. */
     fun psiphonRegion(location: String): String? = location.takeIf { usesPsiphon(it) && it != ANY }
@@ -67,8 +83,11 @@ object Warp {
 
     class Psiphon(val bin: String, val port: Int, val region: String?)
 
+    /** An exit abroad at full speed (see FULL_SPEED): Psiphon's program and the country for the handshake. */
+    class Handoff(val bin: String, val region: String)
+
     /** One attempt's command line. Every question Aether could ask has a flag here, so it never waits for input. */
-    fun args(method: Method, port: Int, configFile: String, psiphon: Psiphon? = null, peer: String? = null, sni: String = MASQUE_SNIS[0]): List<String> = buildList {
+    fun args(method: Method, port: Int, configFile: String, psiphon: Psiphon? = null, peer: String? = null, sni: String = MASQUE_SNIS[0], handoff: Handoff? = null): List<String> = buildList {
         addAll(method.args)
         // The server name in MASQUE's ClientHello (see MASQUE_SNIS).
         addAll(listOf("--masque-sni", sni))
@@ -86,6 +105,10 @@ object Warp {
             addAll(listOf("--psiphon", "--psiphon-bin", psiphon.bin, "--psiphon-bind", "127.0.0.1:${psiphon.port}"))
             psiphon.region?.let { addAll(listOf("--psiphon-region", it)) }
         }
+        // Full speed abroad: only the handshake goes through Psiphon in the region, and it moves to
+        // this line by QUIC connection migration, so only HTTP/3 can. Aether then refuses an exit
+        // anywhere else by itself.
+        if (handoff != null && method == Method.H3 && psiphon == null) addAll(listOf("--handshake-via", handoff.region, "--psiphon-bin", handoff.bin))
     }
 
     /** Creates the account once, before parallel attempts would each try to make their own. `upstream` is a socks5:// URL. */

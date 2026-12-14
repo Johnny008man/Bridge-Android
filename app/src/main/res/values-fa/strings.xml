@@ -161,6 +161,11 @@
     <string name="warp_through_psiphon">از راه Psiphon</string>
     <string name="warp_only">فقط WARP</string>
     <string name="warp_fallback_hint">اگر Psiphon در آن لحظه روی شبکه‌ی شما وصل نشود، Bridge به جایش با «سریع‌ترین» وصل می‌شود.</string>
+    <string name="warp_full_speed_note">سرعت کامل، HTTP/3</string>
+    <string name="warp_full_speed_hint">فقط شروع اتصال از راه Psiphon در این کشور انجام می‌شود؛ بعد تونل به اینترنت خودتان منتقل می‌شود، پس با سرعت کامل کار می‌کند و خروجی همان کشور می‌ماند. به UDP (HTTP/3) نیاز دارد و اتصال تا سه دقیقه طول می‌کشد.</string>
+    <string name="warp_full_speed_fallback">اگر در آن لحظه روی شبکه‌ی شما رد نشود، Bridge به جایش با «سریع‌ترین» وصل می‌شود.</string>
+    <string name="progress_handoff">در حال روشن کردن Psiphon برای شروع اتصال (تا سه دقیقه)</string>
+    <string name="progress_fastest_instead">به جایش با «سریع‌ترین» وصل می‌شویم</string>
     <string name="warp_fell_back">Psiphon وصل نشد، با «سریع‌ترین» وصل شد</string>
     <string name="progress_fox">اتصال به Firefox VPN</string>
     <string name="fox_missing">این نسخه هسته‌ی Firefox VPN را ندارد. Bridge را به‌روز کنید.</string>
@@ -177,6 +182,7 @@
     <string name="fox_recommended">پیشنهادی</string>
     <string name="fox_recommended_city">انتخاب موزیلا</string>
     <string name="fox_test_ping">تست پینگ</string>
+    <string name="fox_test_ping_hint">تأخیر هر لوکیشن را اندازه می‌گیرد، بدون اینکه لازم باشد وصل باشید. تا دو دقیقه طول می‌کشد.</string>
     <string name="fox_testing">در حال تست…</string>
     <string name="fox_left">%1$s از %2$s</string>
     <string name="fox_resets">%1$d روز تا شارژ دوباره</string>

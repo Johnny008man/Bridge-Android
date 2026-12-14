@@ -164,6 +164,11 @@
     <string name="warp_through_psiphon">through Psiphon</string>
     <string name="warp_only">WARP only</string>
     <string name="warp_fallback_hint">If Psiphon doesn\'t connect on your network at the time, Bridge connects with Fastest instead.</string>
+    <string name="warp_full_speed_note">full speed, HTTP/3</string>
+    <string name="warp_full_speed_hint">Only the start of the connection goes through Psiphon in this country; then the tunnel moves to your own internet, so it runs at full speed while the exit stays there. Needs UDP (HTTP/3), and connecting can take up to three minutes.</string>
+    <string name="warp_full_speed_fallback">If it doesn\'t get through on your network at the time, Bridge connects with Fastest instead.</string>
+    <string name="progress_handoff">Starting Psiphon for the handshake (up to three minutes)</string>
+    <string name="progress_fastest_instead">Connecting with Fastest instead</string>
     <string name="warp_fell_back">Psiphon didn\'t connect, so this is Fastest</string>
     <string name="progress_fox">Connecting to Firefox VPN</string>
     <string name="fox_missing">This build has no Firefox VPN core. Update Bridge.</string>
@@ -180,6 +185,7 @@
     <string name="fox_recommended">Recommended</string>
     <string name="fox_recommended_city">Picked by Mozilla</string>
     <string name="fox_test_ping">Test ping</string>
+    <string name="fox_test_ping_hint">Measures each location, also without connecting. Takes up to two minutes.</string>
     <string name="fox_testing">Testing…</string>
     <string name="fox_left">%1$s / %2$s</string>
     <string name="fox_resets">resets in %1$d days</string>

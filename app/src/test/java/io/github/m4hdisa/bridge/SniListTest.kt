@@ -103,4 +103,36 @@ class SniListTest {
         assertTrue(after.recentlyCut("alibaba.ir", now))
         assertFalse(after.recentlyCut("torob.com", now))
     }
+
+    @Test
+    fun `a picked name is used until the user goes back to automatic`() {
+        val found = Warp.Names().found(listOf("torob.com", "alibaba.ir"), tested = listOf("torob.com", "alibaba.ir"), now = now, took = mapOf("torob.com" to 1_400L, "alibaba.ir" to 2_100L))
+        val picked = found.pick("alibaba.ir", now)
+        assertEquals("alibaba.ir", picked.current)
+        assertTrue(picked.chosen)
+        // Automatic takes the best clean name, not one that was cut.
+        assertEquals("torob.com", picked.pick(null, now).current)
+        assertFalse(picked.pick(null, now).chosen)
+        assertEquals("alibaba.ir", found.afterCut("torob.com", now).pick(null, now).current)
+        // A picked name the firewall cuts gives way to a clean one.
+        assertEquals("torob.com", picked.afterCut("alibaba.ir", now).current)
+        assertFalse(picked.afterCut("alibaba.ir", now).chosen)
+        assertEquals(picked, Warp.Names.fromJson(picked.toJson()))
+    }
+
+    @Test
+    fun `the SNI page lists clean names first and cut ones last`() {
+        val names = Warp.Names(working = listOf("torob.com", "claude.ai"), cut = mapOf("claude.ai" to now - hour, "never.example.com" to now - hour), took = mapOf("torob.com" to 1_400L)).pick("my.example.com", now)
+        val listed = names.listed(now)
+        assertEquals(listOf("torob.com", "chatgpt.com", "openai.com", "stackoverflow.com", "my.example.com", "claude.ai"), listed.map { it.name })
+        assertEquals(Warp.Listed("torob.com", true, 1_400L, null), listed.first())
+        assertEquals(Warp.Listed("claude.ai", true, null, now - hour), listed.last())
+    }
+
+    @Test
+    fun `a typed name loses its address parts, and anything else is refused`() {
+        assertEquals("torob.com", Warp.typedName(" https://Torob.com/search?q=1 "))
+        assertEquals("api.myket.ir", Warp.typedName("api.myket.ir."))
+        for (bad in listOf("", "torob", "torob com", "--config", "1.1.1.1", "سایت.com")) assertEquals(bad, null, Warp.typedName(bad))
+    }
 }

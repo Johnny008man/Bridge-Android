@@ -340,4 +340,38 @@
     <string name="telegram_not_now">Not now</string>
     <string name="telegram_join">Join the channel</string>
     <string name="telegram_channel">Telegram channel</string>
+
+    <!-- Free WARP's server name page -->
+    <string name="sni_title">Server name (SNI)</string>
+    <string name="sni_row_auto">Automatic, now %1$s</string>
+    <string name="sni_hint">The name the filtering sees on Free WARP\'s connection. If the one you pick is cut, Bridge moves on to another by itself.</string>
+    <string name="sni_auto">Automatic (recommended)</string>
+    <string name="sni_auto_note">Bridge picks a name that works. Now: %1$s</string>
+    <string name="sni_count">Clean names on your network: %1$d</string>
+    <string name="sni_count_none">No name has been tested on your network yet</string>
+    <string name="sni_took">Connected in %1$.1f s</string>
+    <string name="sni_worked">Worked in an earlier scan</string>
+    <string name="sni_untested">Not tested on your network yet</string>
+    <string name="sni_cut_when">Cut %1$s</string>
+    <string name="sni_tag_ok">Works</string>
+    <string name="sni_tag_cut">Cut</string>
+    <string name="sni_own">A name of your own</string>
+    <string name="sni_test">Test</string>
+    <string name="sni_own_bad">Write a name like torob.com</string>
+    <string name="sni_own_testing">Testing in a real tunnel, about half a minute…</string>
+    <string name="sni_own_works">It works, and is picked now</string>
+    <string name="sni_own_not_served">This name didn\'t answer at WARP\'s address: either Cloudflare doesn\'t serve it or the filtering blocks it.</string>
+    <string name="sni_own_cut">No tunnel lasted with this name on your network.</string>
+    <string name="sni_own_stopped">The test didn\'t finish. The details are in Logs.</string>
+    <string name="sni_scan">Scan for names</string>
+    <string name="sni_scan_ready">Getting ready…</string>
+    <string name="sni_scan_progress">%1$d of %2$d names checked</string>
+    <string name="sni_scan_new">%1$d new</string>
+    <string name="sni_scan_note">Takes a few minutes, up to 8. You can close this page, but keep Bridge open.</string>
+    <string name="sni_stop">Stop</string>
+    <string name="sni_stopping">Stopping…</string>
+    <string name="sni_done">Scan finished. New clean names: %1$d</string>
+    <string name="sni_done_none">Scan finished without a new clean name. Try again later or on another network.</string>
+    <string name="sni_stopped">Scan stopped. New clean names kept: %1$d</string>
+    <string name="sni_failed">The scan couldn\'t run. The details are in Logs.</string>
 </resources>

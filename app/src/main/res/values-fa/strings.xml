@@ -337,4 +337,38 @@
     <string name="telegram_not_now">فعلاً نه</string>
     <string name="telegram_join">عضویت در کانال</string>
     <string name="telegram_channel">کانال تلگرام</string>
+
+    <!-- Free WARP's server name page -->
+    <string name="sni_title">نام سرور (SNI)</string>
+    <string name="sni_row_auto">خودکار، الان %1$s</string>
+    <string name="sni_hint">نامی که فیلترینگ از اتصال WARP می‌بیند. اگر نامی که انتخاب کرده‌اید قطع شود، Bridge خودش سراغ نام بعدی می‌رود.</string>
+    <string name="sni_auto">خودکار (پیشنهادی)</string>
+    <string name="sni_auto_note">Bridge خودش نام سالم را انتخاب می‌کند. الان: %1$s</string>
+    <string name="sni_count">%1$d نام سالم روی اینترنت شما</string>
+    <string name="sni_count_none">هنوز هیچ نامی روی اینترنت شما تست نشده</string>
+    <string name="sni_took">در %1$.1f ثانیه وصل شد</string>
+    <string name="sni_worked">در اسکن قبلی کار کرد</string>
+    <string name="sni_untested">هنوز روی اینترنت شما تست نشده</string>
+    <string name="sni_cut_when">%1$s قطع شد</string>
+    <string name="sni_tag_ok">سالم</string>
+    <string name="sni_tag_cut">قطع</string>
+    <string name="sni_own">نام دلخواه</string>
+    <string name="sni_test">تست</string>
+    <string name="sni_own_bad">یک نام مثل torob.com بنویسید</string>
+    <string name="sni_own_testing">تست با یک تونل واقعی، حدود نیم دقیقه…</string>
+    <string name="sni_own_works">سالم است و انتخاب شد</string>
+    <string name="sni_own_not_served">این نام از آدرس WARP جواب نداد: یا روی Cloudflare نیست یا فیلترینگ آن را بسته است.</string>
+    <string name="sni_own_cut">تونل با این نام روی اینترنت شما وصل نماند.</string>
+    <string name="sni_own_stopped">تست انجام نشد. جزئیات در لاگ‌ها هست.</string>
+    <string name="sni_scan">اسکن نام‌ها</string>
+    <string name="sni_scan_ready">در حال آماده‌سازی…</string>
+    <string name="sni_scan_progress">%1$d از %2$d نام بررسی شد</string>
+    <string name="sni_scan_new">%1$d سالم تازه</string>
+    <string name="sni_scan_note">چند دقیقه طول می‌کشد، حداکثر ۸ دقیقه. می‌توانید این صفحه را ببندید، ولی Bridge باز بماند.</string>
+    <string name="sni_stop">توقف</string>
+    <string name="sni_stopping">در حال توقف…</string>
+    <string name="sni_done">اسکن تمام شد، %1$d نام سالم تازه ذخیره شد</string>
+    <string name="sni_done_none">اسکن تمام شد و نام سالم تازه‌ای پیدا نشد. کمی بعد یا روی اینترنت دیگری دوباره امتحان کنید.</string>
+    <string name="sni_stopped">اسکن متوقف شد، %1$d نام سالم تازه ذخیره شد</string>
+    <string name="sni_failed">اسکن انجام نشد. جزئیات در لاگ‌ها هست.</string>
 </resources>

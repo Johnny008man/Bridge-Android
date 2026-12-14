@@ -188,12 +188,15 @@ class AppModel(context: Context) {
 
     init {
         VpnState.addListener(stateListener)
+        WarpRunner.onNames = { loadNames() }
+        loadNames()
         onVpnState()
         findHome()
     }
 
     fun close() {
         VpnState.removeListener(stateListener)
+        WarpRunner.onNames = null
         work.shutdownNow()
     }
 
@@ -334,7 +337,7 @@ class AppModel(context: Context) {
         if (status == VpnState.Status.Stopped && vpnError == app.getString(R.string.warp_no_way)) findWarpNamesAfterFailure()
         if (status == VpnState.Status.Stopped && pendingStart) {
             pendingStart = false
-            pendingPermission?.let { connect(it) }
+            connect(pendingPermission ?: noPrompt)
         }
         if (status == VpnState.Status.Running) {
             connectedAt = System.currentTimeMillis()
@@ -359,6 +362,9 @@ class AppModel(context: Context) {
 
     private var pendingPermission: ((Intent) -> Unit)? = null
 
+    /** Connecting again a connection the quick settings tile started: Android's VPN prompt was answered before. */
+    private val noPrompt: (Intent) -> Unit = { localError = R.string.vpn_permission_denied }
+
     /** The SNI finder runs in the background after Free WARP found no way through (see findWarpNamesAfterFailure). */
     var findingNames by mutableStateOf(false)
         private set
@@ -371,7 +377,7 @@ class AppModel(context: Context) {
      * user has done something else meanwhile. As on Windows (warpFailed in src/main/index.ts).
      */
     private fun findWarpNamesAfterFailure() {
-        if (finder != null || !warpAvailable) return
+        if (finder != null || testingName || !warpAvailable) return
         val started = System.currentTimeMillis()
         if (started - finderAt < Warp.FINDER_AFTER_FAILURE_MS) return
         finderAt = started
@@ -381,13 +387,14 @@ class AppModel(context: Context) {
         val runner = WarpRunner(app, log)
         finder = runner
         findingNames = true
+        scan = Scan()
+        scanEnd = null
         work.execute {
             runCatching { log.appendText("Free WARP could not connect, so Bridge looks for server names that get through on your network\n") }
-            val found = runCatching { runner.findNames() }.getOrDefault(false)
+            val found = runCatching { runner.findNames { showScan(runner, it) } }.getOrDefault(false)
             ui {
                 if (finder !== runner) return@ui
-                finder = null
-                findingNames = false
+                endScan(failed = false)
                 if (!found || status != VpnState.Status.Stopped || store.selected != tried || store.warpLocation != location || !Warp.isWarp(tried)) return@ui
                 runCatching { log.appendText("Free WARP: the SNI finder found server names that get through, so Bridge connects again\n") }
                 // Allowed before, or it couldn't have tried; without that, it waits for the user.
@@ -397,11 +404,136 @@ class AppModel(context: Context) {
         }
     }
 
+    /** Ends the finder that looks for names after a failed connect; a scan the user started goes on. */
     private fun stopFindingNames() {
+        // The finder first: the model asks this while it is still being made, before findingNames is there.
         val runner = finder ?: return
+        if (!findingNames) return
         finder = null
         findingNames = false
+        scan = null
         work.execute { runner.stop() }
+    }
+
+    // ---------- Free WARP's server name (SNI) ----------
+
+    /** A run of the SNI finder; `total` is 0 while it gets ready. */
+    data class Scan(val done: Int = 0, val total: Int = 0, val works: Int = 0, val stopping: Boolean = false)
+
+    enum class ScanEnd { Done, Stopped, Failed }
+
+    /** Free WARP's server names, and the one its tunnel shows now (null without a tunnel). */
+    var names by mutableStateOf(Warp.Names())
+        private set
+    var liveName by mutableStateOf<String?>(null)
+        private set
+
+    /** The finder while it runs, whether the user started it or a failed connect did. */
+    var scan by mutableStateOf<Scan?>(null)
+        private set
+
+    /** How the last scan ended and how many clean names it found, until the next one. */
+    var scanEnd by mutableStateOf<Pair<ScanEnd, Int>?>(null)
+        private set
+
+    /** The user's own name is being tested, and how the last test came out. */
+    var testingName by mutableStateOf(false)
+        private set
+    var tried by mutableStateOf<WarpRunner.Tried?>(null)
+        private set
+
+    private var namesPretend = false
+
+    private fun nameRunner() = WarpRunner(app, File(app.filesDir, BridgeVpnService.WARP_LOG_FILE))
+
+    private fun loadNames() {
+        if (!warpAvailable) return
+        runCatching {
+            work.execute {
+                val now = nameRunner().names()
+                ui {
+                    if (namesPretend) return@ui
+                    names = now
+                    liveName = WarpRunner.liveName
+                }
+            }
+        }
+    }
+
+    /** Uses `name` for Free WARP, or leaves it to Bridge (null). A connection through Free WARP connects again when that changes its name. */
+    fun pickName(name: String?) {
+        work.execute {
+            val before = nameRunner().names().current
+            val after = nameRunner().pickName(name)
+            ui { useName(before, after) }
+        }
+    }
+
+    private fun useName(before: String, after: Warp.Names) {
+        names = after
+        if (warpSelected && status != VpnState.Status.Stopped && (WarpRunner.liveName ?: before) != after.current) reconnect()
+    }
+
+    /** Looks for clean names the user doesn't have yet, connected or not. */
+    fun scanNames() {
+        if (scan != null || testingName || !warpAvailable) return
+        val runner = nameRunner()
+        finder = runner
+        scan = Scan()
+        scanEnd = null
+        tried = null
+        work.execute {
+            val result = runCatching { runner.findNames(more = true) { showScan(runner, it) } }
+            ui { if (finder === runner) endScan(failed = result.isFailure) }
+        }
+    }
+
+    private fun showScan(runner: WarpRunner, p: WarpRunner.Progress) {
+        ui { if (finder === runner) scan = scan?.copy(done = p.done, total = p.total, works = p.works) }
+    }
+
+    private fun endScan(failed: Boolean) {
+        val last = scan
+        finder = null
+        findingNames = false
+        scan = null
+        scanEnd = (if (last?.stopping == true) ScanEnd.Stopped else if (failed) ScanEnd.Failed else ScanEnd.Done) to (last?.works ?: 0)
+    }
+
+    /** Stops the scan; the clean names it found so far are kept. */
+    fun stopScan() {
+        val runner = finder ?: return
+        scan = scan?.copy(stopping = true)
+        work.execute { runner.stop() }
+    }
+
+    /** Tests a name of the user's own in a real tunnel; one that works is picked. */
+    fun tryName(name: String) {
+        if (scan != null || testingName || !warpAvailable) return
+        testingName = true
+        tried = null
+        work.execute {
+            val before = nameRunner().names().current
+            val result = runCatching { nameRunner().tryName(name) }.getOrDefault(WarpRunner.Tried.Stopped)
+            val after = nameRunner().names()
+            ui {
+                testingName = false
+                tried = result
+                if (result == WarpRunner.Tried.Works) useName(before, after)
+            }
+        }
+    }
+
+    fun clearTried() {
+        tried = null
+    }
+
+    /** For PageShots only: server names and a scan, without Aether. */
+    internal fun pretendNames(names: Warp.Names, scan: Scan?, end: Pair<ScanEnd, Int>? = null) {
+        namesPretend = true
+        this.names = names
+        this.scan = scan
+        scanEnd = end
     }
 
     /** Connects, or disconnects when connected. `askPermission` shows Android's VPN prompt. */
@@ -444,7 +576,7 @@ class AppModel(context: Context) {
 
     fun reconnect() {
         if (status == VpnState.Status.Stopped) {
-            pendingPermission?.let { connect(it) }
+            connect(pendingPermission ?: noPrompt)
             return
         }
         pendingStart = true

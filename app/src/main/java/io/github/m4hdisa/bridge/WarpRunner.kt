@@ -136,6 +136,8 @@ class WarpRunner(private val context: Context, private val log: File) {
     /** Keeps the winning tunnel, watches it, and returns the port sing-box should use (Psiphon's when it rides along). */
     private fun keep(won: Won, onDied: () -> Unit, sni: String, fullSpeed: Boolean = false): Int {
         winner = won.process
+        liveName = sni
+        onNames?.invoke()
         withPsiphon = won.psiphonPort != null || fullSpeed
         Thread {
             runCatching { won.process.waitFor() }
@@ -152,7 +154,19 @@ class WarpRunner(private val context: Context, private val log: File) {
     fun names(): Warp.Names = runCatching { Warp.Names.fromJson(File(dir, NAMES_FILE).readText()) }.getOrDefault(Warp.Names())
 
     private fun saveNames(names: Warp.Names) {
-        runCatching { File(dir, NAMES_FILE).writeText(names.toJson()) }
+        runCatching {
+            dir.mkdirs()
+            File(dir, NAMES_FILE).writeText(names.toJson())
+        }
+        onNames?.invoke()
+    }
+
+    /** The server name picked on the SNI page, or null to leave it to Bridge. Returns the names as they are now. */
+    fun pickName(name: String?): Warp.Names = synchronized(NAMES_LOCK) {
+        names().pick(name).also {
+            saveNames(it)
+            note("SNI: ${if (name != null) "you picked $name" else "automatic, now ${it.current}"}")
+        }
     }
 
     /**
@@ -196,6 +210,12 @@ class WarpRunner(private val context: Context, private val log: File) {
         }
     }
 
+    /** How far the finder is: `works` counts the clean names it found (with `more`, only new ones). */
+    data class Progress(val done: Int, val total: Int, val works: Int)
+
+    /** What testing a name of the user's own gave. */
+    enum class Tried { Works, NotServed, Cut, Stopped }
+
     private sealed interface Verdict {
         class Works(val readyMs: Long) : Verdict
         object Fails : Verdict
@@ -208,14 +228,29 @@ class WarpRunner(private val context: Context, private val log: File) {
      * passes, kept busy for half a minute: the firewall lets a tunnel with a name it has learned
      * connect and cuts it seconds later. Stops once Warp.FINDER_ENOUGH names carried traffic all
      * along. Those are kept for Free WARP (Warp.Names.found), also when stopped halfway. Runs on
-     * the phone's own network; stop() ends it. True when at least one name was found.
+     * the phone's own network; stop() ends it, and so does a finder started later, so only one runs.
+     * With `more`, a scan the user asked for, only names that weren't known to be clean count
+     * towards the end, so it always looks for new ones. True when at least one name was found.
      */
-    fun findNames(): Boolean {
+    fun findNames(more: Boolean = false, progress: (Progress) -> Unit = {}): Boolean {
         if (!available) return false
+        synchronized(FINDER_LOCK) {
+            finder?.takeIf { it !== this }?.stop()
+            finder = this
+        }
+        try {
+            return searchNames(more, progress)
+        } finally {
+            synchronized(FINDER_LOCK) { if (finder === this) finder = null }
+        }
+    }
+
+    private fun searchNames(more: Boolean, progress: (Progress) -> Unit): Boolean {
         dir.mkdirs()
         ensureAccount {}
         refreshNames { Net.direct(it, LIST_MS) }
         if (cancelled) return false
+        val known = if (more) names().working.toSet() else emptySet()
         val names = SniList.pool(names(), SniList.load(dir) { context.assets.open(SniList.ASSET).use { it.readBytes().toString(Charsets.UTF_8) } })
         note("SNI finder: ${names.size} server names, on your own network")
         val works = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
@@ -224,7 +259,12 @@ class WarpRunner(private val context: Context, private val log: File) {
         val next = java.util.concurrent.atomic.AtomicInteger()
         val passedCount = java.util.concurrent.atomic.AtomicInteger()
         val until = System.currentTimeMillis() + Warp.FINDER_MAX_MS
-        val enough = { works.size >= Warp.FINDER_ENOUGH || System.currentTimeMillis() > until }
+        val fresh = { synchronized(works) { works.count { it.first !in known } } }
+        val enough = { fresh() >= Warp.FINDER_ENOUGH || System.currentTimeMillis() > until }
+        // A name is done once the TLS check dropped it or its tunnel had its answer.
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        val told = { progress(Progress(done.get(), names.size, fresh())) }
+        told()
         val screeners = List(Warp.SCREEN_PARALLEL) {
             Thread {
                 while (!cancelled && !enough()) {
@@ -233,6 +273,9 @@ class WarpRunner(private val context: Context, private val log: File) {
                     if (tlsScreen(names[i])) {
                         passedCount.incrementAndGet()
                         passed.offer(names[i])
+                    } else {
+                        done.incrementAndGet()
+                        told()
                     }
                 }
             }.apply { isDaemon = true; start() }
@@ -248,8 +291,10 @@ class WarpRunner(private val context: Context, private val log: File) {
                             works += name to v.readyMs
                         }
                         Verdict.Fails -> tested += name
-                        Verdict.Stopped -> {}
+                        Verdict.Stopped -> continue
                     }
+                    done.incrementAndGet()
+                    told()
                 }
             }.apply { isDaemon = true; start() }
         }
@@ -257,7 +302,7 @@ class WarpRunner(private val context: Context, private val log: File) {
         screeners.forEach { it.join() }
         val working = works.sortedBy { it.second }.map { it.first }
         val now = synchronized(NAMES_LOCK) {
-            val updated = names().found(working, tested.toList())
+            val updated = names().found(working, tested.toList(), took = works.toMap())
             saveNames(updated)
             updated.current
         }
@@ -266,6 +311,32 @@ class WarpRunner(private val context: Context, private val log: File) {
                 "${working.size} carried a tunnel${if (working.isNotEmpty()) " (${working.joinToString()})" else ""}. Server name now: $now",
         )
         return working.isNotEmpty()
+    }
+
+    /**
+     * A name of the user's own, checked as the finder checks one. One that works is kept and picked;
+     * one the firewall cuts is marked. Runs on the phone's own network; stop() ends it.
+     */
+    fun tryName(name: String): Tried {
+        if (!available) return Tried.Stopped
+        dir.mkdirs()
+        ensureAccount {}
+        note("SNI: testing $name in a real tunnel, on your own network")
+        if (!tlsScreen(name)) {
+            note("SNI: $name didn't finish a TLS handshake at a WARP address, so it can't carry a tunnel here")
+            return if (cancelled) Tried.Stopped else Tried.NotServed
+        }
+        return when (val v = testName(name)) {
+            is Verdict.Works -> {
+                synchronized(NAMES_LOCK) { saveNames(names().found(listOf(name), listOf(name), took = mapOf(name to v.readyMs)).pick(name)) }
+                Tried.Works
+            }
+            Verdict.Fails -> {
+                synchronized(NAMES_LOCK) { saveNames(names().found(emptyList(), listOf(name))) }
+                Tried.Cut
+            }
+            Verdict.Stopped -> Tried.Stopped
+        }
     }
 
     /** Whether a WARP address finishes a TLS handshake for `name`, with a certificate for that name. */
@@ -350,6 +421,10 @@ class WarpRunner(private val context: Context, private val log: File) {
 
     /** Ends the Aethers without cancelling: a lost race does this and the next one still runs. */
     private fun stopProcesses() {
+        if (winner != null) {
+            liveName = null
+            onNames?.invoke()
+        }
         winner = null
         for (p in processes) p.destroy()
         processes.clear()
@@ -598,6 +673,21 @@ class WarpRunner(private val context: Context, private val log: File) {
         private const val LAST_WAY_FILE = "bridge-warp-last"
         private const val NAMES_FILE = "bridge-warp-names.json"
         private val NAMES_LOCK = Any()
+        private val FINDER_LOCK = Any()
+
+        /** The SNI finder that runs now; the service's and the user's share this, so there is never more than one. */
+        private var finder: WarpRunner? = null
+
+        val isFinding get() = synchronized(FINDER_LOCK) { finder != null }
+
+        /** The server name the tunnel in use shows the network, or null without one. */
+        @Volatile
+        var liveName: String? = null
+            private set
+
+        /** Runs, on any thread, when the server names or the one in use change: the SNI page shows them. */
+        @Volatile
+        var onNames: (() -> Unit)? = null
 
         /** How long each address of the SNI list gets; many networks in Iran never answer for GitHub. */
         private const val LIST_MS = 8_000

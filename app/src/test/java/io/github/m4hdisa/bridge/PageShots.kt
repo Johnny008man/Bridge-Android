@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -114,6 +115,26 @@ class PageShots {
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
             compose.onRoot().captureRoboImage(File(out, "$prefix-servers-warp-open.png").path)
+            // Its server name page: names a scan found, one the user picked and one that was cut; then while scanning.
+            val hour = 3_600_000L
+            val names = Warp.Names("torob.com", true, listOf("torob.com", "api.myket.ir", "www.coursera.org"), mapOf("openai.com" to System.currentTimeMillis() - 2 * hour), mapOf("torob.com" to 1_400L, "api.myket.ir" to 1_900L))
+            scenario.onActivity { App.model(it).pretendNames(names, null, AppModel.ScanEnd.Done to 3) }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(context.getString(R.string.sni_title)).onFirst().performScrollTo()
+            compose.waitForIdle()
+            compose.onRoot().captureRoboImage(File(out, "$prefix-servers-warp-sni-row.png").path)
+            compose.onAllNodesWithText(context.getString(R.string.sni_title)).onFirst().performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni.png").path)
+            scenario.onActivity { App.model(it).pretendNames(names.pick(null), AppModel.Scan(47, 126, 2)) }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni-scanning.png").path)
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
             // Connected through it: the exit in Germany, then Psiphon not connecting and WARP alone leaving from Iran.
             VpnState.set(VpnState.Status.Running)
             scenario.onActivity { it.show(Screen.Home) }

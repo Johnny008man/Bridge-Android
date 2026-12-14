@@ -353,7 +353,7 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val left = inUse.names().clean()
         val finder = synchronized(this) {
             val now = SystemClock.elapsedRealtime()
-            if (left.size > Warp.SNI_RESERVE || stopping || nameFinder != null || now - namesSearchedAt < Warp.SNI_SEARCH_EVERY_MS) return
+            if (left.size > Warp.SNI_RESERVE || stopping || nameFinder != null || WarpRunner.isFinding || now - namesSearchedAt < Warp.SNI_SEARCH_EVERY_MS) return
             namesSearchedAt = now
             WarpRunner(this, File(filesDir, WARP_LOG_FILE)).also { nameFinder = it }
         }

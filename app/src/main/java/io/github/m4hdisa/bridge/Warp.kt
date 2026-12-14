@@ -233,14 +233,15 @@ object Warp {
 
     /**
      * Which server name MASQUE uses, kept in Free WARP's folder: the one Bridge moved to or the
-     * user picked (`chosen`), names a network test found clean, tried first, and when the firewall
-     * last cut a name (`cut`).
+     * user picked (`chosen`), names a network test found clean, tried first, when the firewall
+     * last cut a name (`cut`), and how long a clean one took to connect (`took`, in ms).
      */
     data class Names(
         val sni: String? = null,
         val chosen: Boolean = false,
         val working: List<String> = emptyList(),
         val cut: Map<String, Long> = emptyMap(),
+        val took: Map<String, Long> = emptyMap(),
     ) {
         /** The name to use now: the one picked or moved to, else the first clean one, else Bridge's first. */
         val current: String get() = sni?.takeIf { isHostName(it) } ?: working.firstOrNull { isHostName(it) } ?: MASQUE_SNIS[0]
@@ -253,13 +254,23 @@ object Warp {
         /** The names to move through that the firewall hasn't cut lately. */
         fun clean(now: Long = System.currentTimeMillis()): List<String> = order.filter { !recentlyCut(it, now) }
 
-        /** The next name after `from` that wasn't cut lately; when every one was, simply the next. */
+        /** The next name after `from` that wasn't cut lately, one a test found clean if there is any; when every one was cut, simply the next. */
         fun next(from: String, now: Long = System.currentTimeMillis()): String {
             val all = order
             val start = all.indexOf(from)
             val round = (1..all.size).map { all[(start + it) % all.size] }
-            return round.firstOrNull { it != from && !recentlyCut(it, now) } ?: round.first()
+            val clean = round.filter { it != from && !recentlyCut(it, now) }
+            return clean.firstOrNull { it in working } ?: clean.firstOrNull() ?: round.first()
         }
+
+        /** The user's own choice, or null to leave it to Bridge: then the best clean name is used. */
+        fun pick(name: String?, now: Long = System.currentTimeMillis()): Names =
+            if (name != null) copy(sni = name, chosen = true) else copy(sni = clean(now).firstOrNull() ?: order.first(), chosen = false)
+
+        /** What the SNI page lists: the names known here, the clean ones a test found first and those cut lately last. */
+        fun listed(now: Long = System.currentTimeMillis()): List<Listed> = (order + current).distinct()
+            .map { Listed(it, it in working, took[it], cut[it]?.takeIf { _ -> recentlyCut(it, now) }) }
+            .sortedBy { if (it.cutAt != null) 2 else if (it.works) 0 else 1 }
 
         /** `names` marked as cut now, `works` cleared, and marks that are too old dropped. */
         private fun marks(names: List<String>, works: List<String>, now: Long): Map<String, Long> =
@@ -279,13 +290,14 @@ object Warp {
          * name in use stays if it still works, or wasn't tested and wasn't cut lately; otherwise the best that works takes
          * over. As on Windows (save() in diagnoseWarp).
          */
-        fun found(working: List<String>, tested: List<String>, now: Long = System.currentTimeMillis()): Names {
+        fun found(working: List<String>, tested: List<String>, now: Long = System.currentTimeMillis(), took: Map<String, Long> = emptyMap()): Names {
             val marks = marks(tested.filter { it !in working }, working, now)
             if (working.isEmpty()) return copy(working = this.working.filter { it !in tested }, cut = marks)
             val cur = current
             val keep = cur in working || (cur !in tested && !recentlyCut(cur, now))
             val known = this.working.filter { it !in tested && it !in working }
-            return Names(if (keep) cur else working.first(), keep && chosen, working + known, marks)
+            val all = working + known
+            return Names(if (keep) cur else working.first(), keep && chosen, all, marks, (this.took + took).filterKeys { it in all })
         }
 
         fun toJson(): String = org.json.JSONObject().apply {
@@ -293,17 +305,25 @@ object Warp {
             if (chosen) put("chosen", true)
             put("working", org.json.JSONArray(working))
             if (cut.isNotEmpty()) put("cut", org.json.JSONObject(cut))
+            if (took.isNotEmpty()) put("took", org.json.JSONObject(took))
         }.toString()
 
         companion object {
             fun fromJson(text: String): Names {
                 val o = org.json.JSONObject(text)
                 val working = o.optJSONArray("working")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-                val cut = o.optJSONObject("cut")?.let { c -> c.keys().asSequence().filter { isHostName(it) }.associateWith { c.optLong(it) } }.orEmpty()
-                return Names(o.optString("sni").ifEmpty { null }, o.optBoolean("chosen"), working.filter { isHostName(it) }, cut)
+                fun numbers(key: String) = o.optJSONObject(key)?.let { c -> c.keys().asSequence().filter { isHostName(it) }.associateWith { c.optLong(it) } }.orEmpty()
+                return Names(o.optString("sni").ifEmpty { null }, o.optBoolean("chosen"), working.filter { isHostName(it) }, numbers("cut"), numbers("took"))
             }
         }
     }
+
+    /** One server name on the SNI page: whether a test on this network found it clean and how quickly it connected, or when the firewall cut it. */
+    data class Listed(val name: String, val works: Boolean, val tookMs: Long?, val cutAt: Long?)
+
+    /** What the user typed as a server name, as a plain host name, or null if it isn't one. A pasted address loses its https:// and path. */
+    fun typedName(text: String): String? =
+        text.trim().lowercase().substringAfter("://").substringBefore('/').removeSuffix(".").takeIf { isHostName(it) }
 
     private val IDENTITY_FIELDS = setOf(
         "device_id", "access_token", "cert_pem", "key_pem", "cert_issued_at", "ipv4", "ipv6", "wg_private_key",

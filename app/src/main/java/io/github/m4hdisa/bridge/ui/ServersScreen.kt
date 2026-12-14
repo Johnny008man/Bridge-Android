@@ -433,7 +433,8 @@ private fun WarpLocations(model: AppModel) {
                 }
             }
         }
-        Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(ItemShape).background(Bridge.muted).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        SniRow(model, Modifier.padding(top = 12.dp))
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth().clip(ItemShape).background(Bridge.muted).padding(horizontal = 14.dp, vertical = 12.dp)) {
             Icon(Icons.Info, null, Modifier.padding(top = 1.dp).size(18.dp), tint = Bridge.brand)
             Spacer(Modifier.width(10.dp))
             Column {

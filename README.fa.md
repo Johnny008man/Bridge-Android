@@ -6,9 +6,9 @@
 
 <div dir="rtl" align="center">
 
-# Bridge برای اندروید: فیلترشکن و VPN رایگان
+# فیلترشکن و VPN رایگان Bridge برای اندروید
 
-**WARP رایگان در ۱۲ کشور و Firefox VPN، بدون گشتن دنبال کانفیگ. و کلاینت V2Ray / Xray / sing-box برای سرورهای خودتان. ساخته‌شده برای عبور از فیلترینگ سنگین ایران.**
+**رایگان و بدون گشتن دنبال کانفیگ: WARP در ۱۲ کشور و Firefox VPN. و کلاینت V2Ray / Xray / sing-box برای سرورهای خودتان. ساخته‌شده برای عبور از فیلترینگ سنگین ایران.**
 
 </div>
 
@@ -52,9 +52,9 @@
 
 به **اندروید ۷** یا جدیدتر نیاز دارد. WARP رایگان به **اندروید ۱۰** یا جدیدتر نیاز دارد.
 
-## Bridge چیست
+## درباره‌ی Bridge
 
-Bridge یک **فیلترشکن و VPN رایگان و متن‌باز** است برای کسانی که اینترنتشان فیلتر است. لازم نیست سرور بخرید یا دنبال کانفیگ بگردید: برنامه را باز کنید، **WARP رایگان** یا **Firefox VPN** را انتخاب کنید و وصل شوید. اگر سرور خودتان را دارید، Bridge یک **کلاینت کامل V2Ray / Xray / sing-box** هم هست، برای لینک‌ها و اشتراک‌های VLESS، VMess، Trojan، Shadowsocks، Hysteria2 و TUIC.
+برنامه‌ی Bridge یک **فیلترشکن و VPN رایگان و متن‌باز** است برای کسانی که اینترنتشان فیلتر است. لازم نیست سرور بخرید یا دنبال کانفیگ بگردید: برنامه را باز کنید، **WARP رایگان** یا **Firefox VPN** را انتخاب کنید و وصل شوید. اگر سرور خودتان را دارید، Bridge یک **کلاینت کامل V2Ray / Xray / sing-box** هم هست، برای لینک‌ها و اشتراک‌های VLESS، VMess، Trojan، Shadowsocks، Hysteria2 و TUIC.
 
 این نسخه‌ی اندروید [Bridge برای ویندوز](https://github.com/m4hdisa/Bridge-app/blob/main/README.fa.md) است، با همان ظاهر، به **فارسی و انگلیسی**.
 
@@ -81,18 +81,18 @@ Bridge یک **فیلترشکن و VPN رایگان و متن‌باز** است �
 
 > **سرور ندارید؟ از اینجا شروع کنید.** صفحه‌ی **سرورها** را باز کنید، روی **WARP رایگان** بزنید، یک لوکیشن انتخاب کنید و بعد در داشبورد **اتصال** را بزنید. همین.
 
-- **WARP رایگان:** Cloudflare WARP بدون کانفیگ، بدون اشتراک و بدون ساختن حساب. [توضیح کامل](#warp-رایگان-بدون-کانفیگ)
+- **اینترنت آزاد با WARP رایگان:** بدون کانفیگ، بدون اشتراک و بدون ساختن حساب. [توضیح کامل](#استفاده-از-warp-رایگان-بدون-کانفیگ)
 - **یابنده‌ی SNI:** نام‌هایی را که روی اینترنت شما رد می‌شوند پیدا می‌کند و وقتی فیلترینگ یکی را یاد بگیرد، خودش سراغ بعدی می‌رود. [توضیح کامل](#نام-سرور-sni)
-- **Firefox VPN:** پراکسی‌های رایگان موزیلا، با یک حساب رایگان موزیلا. [توضیح کامل](#firefox-vpn-پراکسیهای-رایگان-موزیلا)
+- **Firefox VPN:** پراکسی‌های رایگان موزیلا، با یک حساب رایگان موزیلا. [توضیح کامل](#استفاده-از-firefox-vpn-پراکسی‌های-رایگان-موزیلا)
 - **سرورهای خودتان** روی [sing-box](https://github.com/SagerNet/sing-box) یا [Xray-core](https://github.com/XTLS/Xray-core)، همراه با اشتراک و کد QR.
 - **سایت‌های ایرانی از VPN رد نمی‌شوند**، پس بانک‌ها و برنامه‌های داخلی کار می‌کنند.
 - **همه چیز در یک صفحه:** محل خروج ترافیک روی نقشه، آی‌پی خروجی، پینگ زنده، سرعت و مصرف.
 
 ---
 
-## WARP رایگان: بدون کانفیگ
+## استفاده از WARP رایگان: بدون کانفیگ
 
-Bridge با هسته‌ی [Aether](https://github.com/CluvexStudio/Aether) به **Cloudflare WARP** وصل می‌شود. **چند راه عبور از شبکه‌ی شما را هم‌زمان امتحان می‌کند** و اولینی را که کار کند نگه می‌دارد. اولین اتصال ممکن است تا یک دقیقه طول بکشد. سایت‌ها آدرس Cloudflare می‌بینند و بعضی‌شان کپچا می‌خواهند.
+برنامه با هسته‌ی [Aether](https://github.com/CluvexStudio/Aether) به **Cloudflare WARP** وصل می‌شود. **چند راه عبور از شبکه‌ی شما را هم‌زمان امتحان می‌کند** و اولینی را که کار کند نگه می‌دارد. اولین اتصال ممکن است تا یک دقیقه طول بکشد. سایت‌ها آدرس Cloudflare می‌بینند و بعضی‌شان کپچا می‌خواهند.
 
 | لوکیشن | چه می‌کند | سرعت |
 |---|---|---|
@@ -134,7 +134,7 @@ Bridge با هسته‌ی [Aether](https://github.com/CluvexStudio/Aether) به 
 
 ---
 
-## Firefox VPN: پراکسی‌های رایگان موزیلا
+## استفاده از Firefox VPN: پراکسی‌های رایگان موزیلا
 
 یک راه رایگان دیگر، برای وقتی که WARP رد نمی‌شود. در صفحه‌ی **سرورها** روی **Firefox VPN** بزنید، بعد **افزودن حساب** و با یک **حساب موزیلا** وارد شوید (رایگان در accounts.firefox.com). اگر موزیلا کد ایمیل، کد دومرحله‌ای یا خواندن یک تصویر بخواهد، Bridge نشانش می‌دهد.
 
@@ -185,21 +185,21 @@ Bridge با هسته‌ی [Aether](https://github.com/CluvexStudio/Aether) به 
 
 ## ساخت از کد منبع
 
-GitHub Actions همه چیز را می‌سازد: [`build.yml`](.github/workflows/build.yml). مراحل ساخت دستی در [README انگلیسی](README.md#build-from-source) هست.
+همه چیز را GitHub Actions می‌سازد: [`build.yml`](.github/workflows/build.yml). مراحل ساخت دستی در [README انگلیسی](README.md#build-from-source) هست.
 
 ## نرم‌افزارهای دیگران
 
 فایل APK این برنامه‌ها را بدون تغییر همراه دارد و مجوزهایشان داخل آن است. Bridge هیچ ارتباطی با آن‌ها، Cloudflare، شرکت Psiphon یا موزیلا ندارد.
 
-- [sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0-or-later) خود VPN را اجرا می‌کند.
-- [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0) سرورهایی را که فقط خودش می‌تواند.
-- [Aether](https://github.com/CluvexStudio/Aether) ساخته‌ی CluvexStudio (AGPL-3.0) همراه با [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) (GPL-3.0)، برای WARP رایگان.
-- هسته‌ی [Arman VPN](https://github.com/armanlife/arman-vpn-client) ساخته‌ی armanlife (GPL-3.0)، برای Firefox VPN.
+- برای خود VPN: [sing-box](https://github.com/SagerNet/sing-box) (GPL-3.0-or-later).
+- برای سرورهایی که sing-box نمی‌تواند: [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0).
+- برای WARP رایگان: [Aether](https://github.com/CluvexStudio/Aether) ساخته‌ی CluvexStudio (AGPL-3.0) همراه با [Psiphon](https://github.com/Psiphon-Labs/psiphon-tunnel-core) (GPL-3.0).
+- برای Firefox VPN: هسته‌ی [Arman VPN](https://github.com/armanlife/arman-vpn-client) ساخته‌ی armanlife (GPL-3.0).
 
 فهرست کامل (نقشه، QR، فونت‌ها و آیکون‌ها) در [README انگلیسی](README.md#third-party-software) هست.
 
 ## مجوز
 
-Bridge با مجوز [GNU General Public License v3.0 یا جدیدتر](LICENSE) منتشر می‌شود.
+این برنامه با مجوز [GNU General Public License v3.0 یا جدیدتر](LICENSE) منتشر می‌شود.
 
 </div>

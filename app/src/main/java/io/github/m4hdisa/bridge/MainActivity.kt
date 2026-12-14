@@ -74,6 +74,7 @@ import io.github.m4hdisa.bridge.ui.LogsPage
 import io.github.m4hdisa.bridge.ui.PublicConfigsDialog
 import io.github.m4hdisa.bridge.ui.ServersPage
 import io.github.m4hdisa.bridge.ui.SettingsPage
+import io.github.m4hdisa.bridge.ui.TelegramInvite
 import io.github.m4hdisa.bridge.ui.UpdateSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -135,7 +136,18 @@ class MainActivity : AppCompatActivity() {
             handleIncoming(intent)
             model.updateSubscriptions(onlyStale = true)
             model.checkForUpdate()
+            model.offerTelegramSoon()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        model.visible = true
+    }
+
+    override fun onStop() {
+        model.visible = false
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -241,6 +253,7 @@ private fun BridgeApp(model: AppModel, page: Screen, onPage: (Screen) -> Unit, o
         }
     }
     if (model.updateSheet) UpdateSheet(model)
+    TelegramInvite(model)
     if (enterDialog) {
         EnterLinkDialog(onAdd = {
             enterDialog = false

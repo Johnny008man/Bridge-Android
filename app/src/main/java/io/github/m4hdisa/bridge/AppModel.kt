@@ -43,6 +43,8 @@ data class Health(
     val city: String? = null,
     /** Where the exit is on the map, when the lookup said; otherwise the country's middle is used. */
     val at: Pair<Double, Double>? = null,
+    /** When this answer came, for the "Live" mark. */
+    val checkedAt: Long = 0,
 ) {
     enum class State { Idle, Checking, Ok, Failed }
 }
@@ -50,6 +52,20 @@ data class Health(
 /** How often Bridge looks for an update by itself, and how long "Later" lasts. */
 private const val UPDATE_CHECK_EVERY = 6 * 60 * 60 * 1000L
 private const val UPDATE_ASK_AGAIN = 3 * 24 * 60 * 60 * 1000L
+
+/** The connection check: every second on screen, every 30 seconds off it, and how many misses in a row mean no answer. */
+const val HEALTH_EVERY_MS = 1_000L
+private const val HEALTH_HIDDEN_EVERY_MS = 30_000L
+private const val HEALTH_MISSES = 3
+
+/** How many tries a config's ping gets: the lower counts, and only this many misses fail it. */
+private const val PING_TRIES = 2
+
+/** How long after connecting through Firefox VPN its locations are measured, so connecting gets the line first. */
+private const val FOX_PING_AFTER_MS = 5_000L
+
+/** How long after Bridge opens the Telegram channel is offered, as on Windows. */
+private const val TELEGRAM_AFTER_MS = 8_000L
 
 /**
  * Everything the screens show and do. Kept by the activity; the VPN itself runs in
@@ -150,6 +166,9 @@ class AppModel(context: Context) {
     /** Set by "Reconnect": start again as soon as the VPN has stopped. */
     private var pendingStart = false
     private var healthRound = 0
+
+    // Its own count: checking again at once must not stop the speed readings.
+    private var trafficRound = 0
 
     var update by mutableStateOf<UpdateState>(UpdateState.None)
         private set
@@ -307,6 +326,9 @@ class AppModel(context: Context) {
         vpnError = VpnState.error
         progress = VpnState.progress
         if (wasRunning && status == VpnState.Status.Running) return
+        // Connecting again: the SNI finder that was looking makes way for it.
+        if (status != VpnState.Status.Stopped) stopFindingNames()
+        if (status == VpnState.Status.Stopped && vpnError == app.getString(R.string.warp_no_way)) findWarpNamesAfterFailure()
         if (status == VpnState.Status.Stopped && pendingStart) {
             pendingStart = false
             pendingPermission?.let { connect(it) }
@@ -318,16 +340,66 @@ class AppModel(context: Context) {
             checkForUpdate()
             startHealthChecks()
             startTraffic()
+            // Firefox VPN's locations can only be measured through its tunnel: a few seconds after
+            // connecting through it, all of them are measured again. As on Windows (pingFirefoxSoon).
+            val connection = connectedAt
+            if (foxSelected) main.postDelayed({ if (running && connectedAt == connection) pingFox() }, FOX_PING_AFTER_MS)
         } else {
             connectedAt = null
             currentTag = null
             healthRound++
+            trafficRound++
             health = Health()
             traffic = Traffic()
         }
     }
 
     private var pendingPermission: ((Intent) -> Unit)? = null
+
+    /** The SNI finder runs in the background after Free WARP found no way through (see findWarpNamesAfterFailure). */
+    var findingNames by mutableStateOf(false)
+        private set
+    private var finder: WarpRunner? = null
+    private var finderAt = 0L
+
+    /**
+     * Free WARP found no way through: Bridge looks for server names that get through on this
+     * network (not again within a few minutes), and once it has one connects again, unless the
+     * user has done something else meanwhile. As on Windows (warpFailed in src/main/index.ts).
+     */
+    private fun findWarpNamesAfterFailure() {
+        if (finder != null || !warpAvailable) return
+        val started = System.currentTimeMillis()
+        if (started - finderAt < Warp.FINDER_AFTER_FAILURE_MS) return
+        finderAt = started
+        val tried = store.selected
+        val location = store.warpLocation
+        val log = File(app.filesDir, BridgeVpnService.WARP_LOG_FILE)
+        val runner = WarpRunner(app, log)
+        finder = runner
+        findingNames = true
+        work.execute {
+            runCatching { log.appendText("Free WARP could not connect, so Bridge looks for server names that get through on your network\n") }
+            val found = runCatching { runner.findNames() }.getOrDefault(false)
+            ui {
+                if (finder !== runner) return@ui
+                finder = null
+                findingNames = false
+                if (!found || status != VpnState.Status.Stopped || store.selected != tried || store.warpLocation != location || !Warp.isWarp(tried)) return@ui
+                runCatching { log.appendText("Free WARP: the SNI finder found server names that get through, so Bridge connects again\n") }
+                // Allowed before, or it couldn't have tried; without that, it waits for the user.
+                // Android may refuse to start it while Bridge is in the background; then the user connects.
+                if (VpnService.prepare(app) == null) runCatching { start(keepLogs = true) }
+            }
+        }
+    }
+
+    private fun stopFindingNames() {
+        val runner = finder ?: return
+        finder = null
+        findingNames = false
+        work.execute { runner.stop() }
+    }
 
     /** Connects, or disconnects when connected. `askPermission` shows Android's VPN prompt. */
     fun toggle(askPermission: (Intent) -> Unit) {
@@ -357,10 +429,10 @@ class AppModel(context: Context) {
         if (granted) start() else localError = R.string.vpn_permission_denied
     }
 
-    private fun start() {
+    private fun start(keepLogs: Boolean = false) {
         localError = null
         currentTag = null
-        ContextCompat.startForegroundService(app, Intent(app, BridgeVpnService::class.java))
+        ContextCompat.startForegroundService(app, Intent(app, BridgeVpnService::class.java).putExtra(BridgeVpnService.EXTRA_KEEP_LOGS, keepLogs))
     }
 
     private fun stop() {
@@ -382,20 +454,59 @@ class AppModel(context: Context) {
 
     // ---------- the connection check ----------
 
-    /** A real request through the VPN now and every 30 seconds while connected; the exit address once per server. */
+    // ---------- the Telegram channel ----------
+
+    /** The invite to the Telegram channel is on screen (see TelegramInvite). */
+    var telegramInvite by mutableStateOf(false)
+        private set
+
+    /** Offers the channel once, a little after Bridge opens, so it doesn't get in the way of what the user opened it for. */
+    fun offerTelegramSoon() {
+        if (store.telegramAsked) return
+        main.postDelayed({ if (!store.telegramAsked) telegramInvite = true }, TELEGRAM_AFTER_MS)
+    }
+
+    /** It is asked only once, whatever the answer. */
+    fun closeTelegramInvite() {
+        store.telegramAsked = true
+        telegramInvite = false
+    }
+
+    /** For PageShots only. */
+    internal fun pretendTelegramInvite() {
+        telegramInvite = true
+    }
+
+    /** Whether Bridge is on screen: the connection is checked every second only then, to spare the battery. */
+    var visible = true
+        set(value) {
+            field = value
+            if (value && running) checkNow()
+        }
+
+    /**
+     * A real request through the VPN every second while connected and on screen (every 30 seconds
+     * when not); a check still running is never started again. The exit address once per server.
+     * Only HEALTH_MISSES failed checks in a row say the server isn't answering, since one lost
+     * answer is not yet a dead server. As on Windows (checkHealth in src/main/core.ts).
+     */
     private fun startHealthChecks() {
         val round = ++healthRound
         health = Health(Health.State.Checking)
         work.execute {
             var exitFor: String? = null
+            var misses = 0
             while (round == healthRound) {
                 val session = VpnState.session ?: break
+                val started = System.currentTimeMillis()
                 val delay = Clash.delay(session.clash, "proxy", 8_000)
                 val now = Clash.current(session.clash)
+                misses = if (delay > 0) 0 else misses + 1
                 var ip = health.ip
                 var country = health.country
                 var city = health.city
                 var at = health.at
+                var moved = false
                 if (delay > 0 && (exitFor != now || ip == null)) {
                     val exit = exitLocation(session.proxy)
                     ip = exit?.ip
@@ -405,37 +516,46 @@ class AppModel(context: Context) {
                     exitFor = now
                     // Remembered for the config's flag; Free WARP isn't in the list.
                     val id = now?.let { session.idOf(it) }
-                    if (country != null && id != null && id != AUTO && id != Warp.ID && id != Fox.ID) store.update(id) { it.copy(exit = country) }
+                    if (country != null && id != null && id != AUTO && id != Warp.ID && id != Fox.ID) {
+                        store.update(id) { it.copy(exit = country) }
+                        moved = true
+                    }
                 }
+                val failed = misses >= HEALTH_MISSES
                 ui {
                     if (round == healthRound) {
                         currentTag = now
-                        health = if (delay > 0) Health(Health.State.Ok, delay, ip, country, city, at) else Health(Health.State.Failed)
-                        servers = store.servers
+                        health = when {
+                            delay > 0 -> Health(Health.State.Ok, delay, ip, country, city, at, System.currentTimeMillis())
+                            failed -> Health(Health.State.Failed)
+                            else -> health
+                        }
+                        if (moved) servers = store.servers
                     }
                 }
-                repeat(30) { if (round == healthRound) Thread.sleep(1_000) }
+                val every = if (visible) HEALTH_EVERY_MS else HEALTH_HIDDEN_EVERY_MS
+                while (round == healthRound && System.currentTimeMillis() - started < every) Thread.sleep(200)
             }
         }
     }
 
     /** Reads the speed every second while connected, from the Clash API. */
     private fun startTraffic() {
-        val round = healthRound
+        val round = ++trafficRound
         work.execute {
             var totalDown = 0L
             var totalUp = 0L
-            while (round == healthRound) {
+            while (round == trafficRound) {
                 val session = VpnState.session ?: break
                 runCatching {
-                    Clash.traffic(session.clash, { round == healthRound }) { up, down ->
+                    Clash.traffic(session.clash, { round == trafficRound }) { up, down ->
                         totalDown += down
                         totalUp += up
                         val t = Traffic(down, up, totalDown, totalUp)
-                        ui { if (round == healthRound) traffic = t }
+                        ui { if (round == trafficRound) traffic = t }
                     }
                 }
-                if (round == healthRound) Thread.sleep(1_000)
+                if (round == trafficRound) Thread.sleep(1_000)
             }
         }
     }
@@ -500,10 +620,16 @@ class AppModel(context: Context) {
     fun parse(server: Server): Result<ParsedLink> = parsed.getOrPut(server.link) { runCatching { ShareLink.parse(server.link) } }
 
     fun select(id: String) {
+        val before = store.selected
         store.selected = id
         selected = id
         // The WARP account is made now, so connecting needn't wait for it.
         if (Warp.isWarp(id) && warpAvailable) work.execute { WarpRunner(app, File(app.filesDir, BridgeVpnService.WARP_LOG_FILE)).prepareAccount() }
+        // Picked while still connecting: start again with the new one instead of finishing the old.
+        if (status == VpnState.Status.Starting) {
+            if (id != before) reconnect()
+            return
+        }
         val session = VpnState.session
         if (session != null && running) {
             val tag = if (id == AUTO) AUTO.takeIf { session.tags.size > 1 } else session.tags[id]
@@ -512,7 +638,19 @@ class AppModel(context: Context) {
             } else {
                 work.execute {
                     Clash.select(session.clash, tag)
-                    ui { checkNow() }
+                    // A server kept ready may not work right now (its address changed, or it went
+                    // down): then connecting to it from the start is the honest answer, instead of a
+                    // VPN that silently carries nothing. As on Windows (switchServer in core.ts).
+                    val works = (1..2).any { Clash.delay(session.clash, tag, 6_000) > 0 }
+                    ui {
+                        if (VpnState.session !== session || store.selected != id) return@ui
+                        if (works) {
+                            checkNow()
+                        } else {
+                            say(R.string.switch_reconnecting)
+                            reconnect()
+                        }
+                    }
                 }
             }
         }
@@ -659,11 +797,11 @@ class AppModel(context: Context) {
                             val tag = session?.tags?.get(s.id)
                             val p = parse(s).getOrNull()
                             val delay = when {
-                                session != null && tag != null -> Clash.delay(session.clash, tag)
+                                session != null && tag != null -> bestOf { Clash.delay(session.clash, tag) }
                                 p == null -> DELAY_FAILED
                                 // Hysteria2 and TUIC run over UDP, so a TCP connection says nothing about them.
                                 p.outbound.optString("type") in setOf("hysteria2", "tuic") -> null
-                                else -> Net.tcpDelay(p.host, p.port)
+                                else -> bestOf { Net.tcpDelay(p.host, p.port) }
                             }
                             if (delay != null) results[s.id] = delay
                             Unit
@@ -680,6 +818,14 @@ class AppModel(context: Context) {
             }
         }
     }
+
+    /**
+     * A config's delay from PING_TRIES tries, as on Windows (testLatency in core.ts): the first also
+     * pays for the handshake and DNS, so it reads high, and one lost packet made a working server
+     * look dead. The lowest counts; only misses on every try fail it. The search for public
+     * configs keeps one try.
+     */
+    private fun bestOf(once: () -> Int): Int = Pings.best(List(PING_TRIES) { once() })
 
     fun removeServer(server: Server) {
         store.removeServer(server.id)

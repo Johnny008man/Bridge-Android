@@ -124,6 +124,11 @@ class Store(context: Context) {
         get() = Warp.location(prefs.getString("warpLocation", null))
         set(value) = prefs.edit().putString("warpLocation", value).apply()
 
+    /** The Telegram channel was offered once (see TelegramInvite); it is not offered again. */
+    var telegramAsked: Boolean
+        get() = prefs.getBoolean("telegramAsked", false)
+        set(value) = prefs.edit().putBoolean("telegramAsked", value).apply()
+
     /** When GitHub last answered about updates, in milliseconds. */
     var lastUpdateCheck: Long
         get() = prefs.getLong("lastUpdateCheck", 0)

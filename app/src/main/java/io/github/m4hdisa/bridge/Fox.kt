@@ -107,6 +107,23 @@ object Fox {
             }
     }
 
+    /**
+     * Locations the core hasn't measured get the last ping Bridge saw (`saved`, by country code);
+     * the ones it has measured replace what was saved. Returns what to show and what to keep.
+     */
+    fun withSavedPings(locations: List<Location>, saved: Map<String, Int>): Pair<List<Location>, Map<String, Int>> {
+        val keep = saved.toMutableMap()
+        val shown = locations.map { l ->
+            if (l.pingMs != null) {
+                keep[l.code] = l.pingMs
+                l
+            } else {
+                saved[l.code]?.let { l.copy(pingMs = it) } ?: l
+            }
+        }
+        return shown to keep
+    }
+
     /** A location's city, unless it only repeats the country ("Argentina, Argentina"). */
     fun cityOf(location: Location, countryName: String): String? {
         val city = location.city ?: return null
@@ -226,7 +243,24 @@ class FoxCore private constructor(context: Context) {
 
     fun accounts(): List<Fox.Account> = Fox.accounts(json(api("GET", "/api/accounts")))
 
-    fun locations(): List<Fox.Location> = runCatching { Fox.locations(api("GET", "/api/locations")) }.getOrDefault(emptyList())
+    fun locations(): List<Fox.Location> = runCatching { withSavedPings(Fox.locations(api("GET", "/api/locations"))) }.getOrDefault(emptyList())
+
+    private val pingsFile get() = File(dir, PINGS_FILE)
+
+    /**
+     * The core forgets its pings when it restarts: a location it hasn't measured since shows the
+     * last one Bridge saw, kept in Firefox VPN's folder. As on Windows (withSavedPings in firefox.ts).
+     */
+    @Synchronized
+    private fun withSavedPings(locations: List<Fox.Location>): List<Fox.Location> {
+        val saved = runCatching {
+            val o = JSONObject(pingsFile.readText())
+            o.keys().asSequence().associateWith { o.getInt(it) }
+        }.getOrDefault(emptyMap())
+        val (shown, keep) = Fox.withSavedPings(locations, saved)
+        if (keep != saved) runCatching { dir.mkdirs(); pingsFile.writeText(JSONObject(keep).toString()) }
+        return shown
+    }
 
     /** Measures each location through the tunnel, so only while Firefox VPN is connected; up to two minutes. */
     fun pingLocations(): List<Fox.Location> {
@@ -317,6 +351,7 @@ class FoxCore private constructor(context: Context) {
 
     companion object {
         const val LOG_FILE = "fox.log"
+        private const val PINGS_FILE = "bridge-pings.json"
         private const val TAG = "Bridge"
         private const val START_MS = 20_000L
         private const val CONNECT_MS = 60_000L

@@ -327,4 +327,12 @@
     <string name="update_to">Update to %1$s</string>
     <string name="update_latest">You have the latest version</string>
     <string name="update_check_failed">Couldn\'t reach GitHub. Try again, or connect first.</string>
+    <string name="health_live">Live</string>
+    <string name="warp_finding_names">Bridge is now looking for server names that get through on your network, and connects again when it finds one.</string>
+    <string name="switch_reconnecting">The new server didn\'t answer through the running connection, so Bridge connects to it from the start</string>
+    <string name="telegram_title">Follow Bridge on Telegram</string>
+    <string name="telegram_text">News, new versions, and new ways through the filtering reach the channel first.</string>
+    <string name="telegram_not_now">Not now</string>
+    <string name="telegram_join">Join the channel</string>
+    <string name="telegram_channel">Telegram channel</string>
 </resources>

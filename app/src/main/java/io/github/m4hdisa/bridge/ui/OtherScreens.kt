@@ -362,6 +362,9 @@ fun SettingsPage(model: AppModel, onOpenApps: () -> Unit) {
                 HorizontalDivider(color = Bridge.border)
                 LinkRow(Icons.ShieldCheck, stringResource(R.string.privacy_title), null) { sheet = SettingsSheet.Privacy }
                 HorizontalDivider(color = Bridge.border)
+                val context = androidx.compose.ui.platform.LocalContext.current
+                LinkRow(Icons.Send, stringResource(R.string.telegram_channel), stringResource(R.string.telegram_text)) { openTelegram(context) }
+                HorizontalDivider(color = Bridge.border)
                 val update = model.update
                 LinkRow(
                     Icons.Download,

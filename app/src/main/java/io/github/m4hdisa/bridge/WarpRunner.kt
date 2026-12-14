@@ -136,6 +136,149 @@ class WarpRunner(private val context: Context, private val log: File) {
         note("Free WARP: the network keeps dropping the tunnel's traffic, as Iran's firewall does with a server name it has learned; the next connect names $next instead of $sni")
     }
 
+    private sealed interface Verdict {
+        class Works(val readyMs: Long) : Verdict
+        object Fails : Verdict
+        object Stopped : Verdict
+    }
+
+    /**
+     * The SNI finder, as on Windows (diagnoseWarp with find): a quick TLS check of each name at a
+     * WARP address, and a real WARP tunnel over HTTP/2 for each name that passes, as soon as it
+     * passes, kept busy for half a minute: the firewall lets a tunnel with a name it has learned
+     * connect and cuts it seconds later. Stops once Warp.FINDER_ENOUGH names carried traffic all
+     * along. Those are kept for Free WARP (Warp.Names.found), also when stopped halfway. Runs on
+     * the phone's own network; stop() ends it. True when at least one name was found.
+     */
+    fun findNames(): Boolean {
+        if (!available) return false
+        dir.mkdirs()
+        ensureAccount {}
+        val names = Warp.SNI_FINDER_POOL.distinct()
+        note("SNI finder: ${names.size} server names, on your own network")
+        val works = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Long>>())
+        val tested = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val passed = LinkedBlockingQueue<String>()
+        val next = java.util.concurrent.atomic.AtomicInteger()
+        val passedCount = java.util.concurrent.atomic.AtomicInteger()
+        val enough = { works.size >= Warp.FINDER_ENOUGH }
+        val screeners = List(Warp.SCREEN_PARALLEL) {
+            Thread {
+                while (!cancelled && !enough()) {
+                    val i = next.getAndIncrement()
+                    if (i >= names.size) break
+                    if (tlsScreen(names[i])) {
+                        passedCount.incrementAndGet()
+                        passed.offer(names[i])
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+        }
+        val workers = List(Warp.FINDER_PARALLEL) {
+            Thread {
+                while (!cancelled && !enough()) {
+                    val name = passed.poll(300, TimeUnit.MILLISECONDS)
+                        ?: if (screeners.any { it.isAlive } || passed.isNotEmpty()) continue else break
+                    when (val v = testName(name)) {
+                        is Verdict.Works -> {
+                            tested += name
+                            works += name to v.readyMs
+                        }
+                        Verdict.Fails -> tested += name
+                        Verdict.Stopped -> {}
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+        }
+        workers.forEach { it.join() }
+        screeners.forEach { it.join() }
+        val working = works.sortedBy { it.second }.map { it.first }
+        val now = synchronized(NAMES_LOCK) {
+            val updated = names().found(working, tested.toList())
+            saveNames(updated)
+            updated.current
+        }
+        note(
+            "SNI finder${if (cancelled) " (stopped)" else ""}: ${passedCount.get()} of ${names.size} passed the TLS check; " +
+                "${working.size} carried a tunnel${if (working.isNotEmpty()) " (${working.joinToString()})" else ""}. Server name now: $now",
+        )
+        return working.isNotEmpty()
+    }
+
+    /** Whether a WARP address finishes a TLS handshake for `name`, with a certificate for that name. */
+    private fun tlsScreen(name: String): Boolean = try {
+        java.net.Socket().use { raw ->
+            raw.connect(InetSocketAddress(Warp.FINDER_ADDRESS, 443), Warp.SCREEN_MS)
+            raw.soTimeout = Warp.SCREEN_MS
+            val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+            (factory.createSocket(raw, name, 443, true) as javax.net.ssl.SSLSocket).use { s ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    s.sslParameters = s.sslParameters.apply { serverNames = listOf(javax.net.ssl.SNIHostName(name)) }
+                }
+                s.startHandshake()
+                HttpsURLConnection.getDefaultHostnameVerifier().verify(name, s.session)
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** One name in a real tunnel: connects, then a small request every few seconds for half a minute; every one must answer. */
+    private fun testName(name: String): Verdict {
+        val port = freePort()
+        val ready = LinkedBlockingQueue<Boolean>()
+        val started = System.currentTimeMillis()
+        val process = try {
+            launch(Warp.args(Warp.Method.H2, port, config, sni = name), "sni $name") { _, text -> if (Warp.ready(text, port)) ready.offer(true) }
+        } catch (_: IOException) {
+            return Verdict.Stopped
+        }
+        try {
+            val deadline = started + Warp.FINDER_NAME_MS
+            var up = false
+            while (!up && System.currentTimeMillis() < deadline && exitCode(process) == null) {
+                if (cancelled) return Verdict.Stopped
+                up = ready.poll(500, TimeUnit.MILLISECONDS) != null
+            }
+            if (!up) {
+                note("SNI finder: $name gave no tunnel")
+                return Verdict.Fails
+            }
+            val readyMs = System.currentTimeMillis() - started
+            val t0 = System.currentTimeMillis()
+            var lastOk = 0L
+            while (System.currentTimeMillis() - t0 < Warp.PROBE_MS) {
+                if (cancelled) return Verdict.Stopped
+                val at = System.currentTimeMillis()
+                if (!quickPing(port)) {
+                    note("SNI finder: $name connected, then was cut after ${lastOk / 1000} s")
+                    return Verdict.Fails
+                }
+                lastOk = System.currentTimeMillis() - t0
+                Thread.sleep((Warp.PROBE_EVERY_MS - (System.currentTimeMillis() - at)).coerceAtLeast(0))
+            }
+            note("SNI finder: $name works (tunnel in ${readyMs / 100 / 10.0} s)")
+            return Verdict.Works(readyMs)
+        } finally {
+            process.destroy()
+            processes -= process
+        }
+    }
+
+    /** One small request through the local SOCKS port: true when it came back. */
+    private fun quickPing(port: Int): Boolean = try {
+        val connection = URL("http://www.google.com/generate_204").openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))) as java.net.HttpURLConnection
+        try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.responseCode == 204
+        } finally {
+            connection.disconnect()
+        }
+    } catch (_: Exception) {
+        false
+    }
+
     /** Stops every Aether this runner started (each stops its own Psiphon). */
     fun stop() {
         cancelled = true

@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.drawBehind
 import io.github.m4hdisa.bridge.AppModel
 import io.github.m4hdisa.bridge.Fox
+import io.github.m4hdisa.bridge.Pings
 import io.github.m4hdisa.bridge.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -138,7 +139,7 @@ internal fun FoxBox(model: AppModel, onSignIn: () -> Unit) {
                     fun ping(on: Boolean, measured: Int?) = measured ?: delay?.takeIf { on }
                     val recOn = model.foxSelected && model.foxLocation.isEmpty()
                     FoxLocationRow(recOn, RECOMMENDED_MARK, stringResource(R.string.fox_recommended), stringResource(R.string.fox_recommended_city), ping(recOn, null), recOn && connected) { model.changeFoxLocation("") }
-                    for (l in model.foxLocations) {
+                    for (l in Pings.byPing(model.foxLocations) { it.pingMs }) {
                         val name = countryName(l.code)
                         // Only the server in use shows its location as picked: WARP and Firefox VPN never look picked together.
                         val on = model.foxSelected && model.foxLocation == l.code

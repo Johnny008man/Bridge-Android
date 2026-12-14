@@ -324,4 +324,12 @@
     <string name="update_to">به‌روزرسانی به %1$s</string>
     <string name="update_latest">آخرین نسخه را دارید</string>
     <string name="update_check_failed">به GitHub نرسیدیم. دوباره امتحان کنید یا اول وصل شوید.</string>
+    <string name="health_live">زنده</string>
+    <string name="warp_finding_names">Bridge حالا دنبال نام‌هایی (SNI) می‌گردد که روی شبکه‌ی شما رد می‌شوند، و وقتی یکی پیدا کرد دوباره وصل می‌شود.</string>
+    <string name="switch_reconnecting">سرور تازه از راه اتصال فعلی جواب نداد، برای همین Bridge از اول به آن وصل می‌شود</string>
+    <string name="telegram_title">Bridge را در تلگرام دنبال کنید</string>
+    <string name="telegram_text">خبرها، نسخه‌های جدید و راه‌های تازه‌ی عبور از فیلترینگ، اول در کانال گذاشته می‌شوند.</string>
+    <string name="telegram_not_now">فعلاً نه</string>
+    <string name="telegram_join">عضویت در کانال</string>
+    <string name="telegram_channel">کانال تلگرام</string>
 </resources>

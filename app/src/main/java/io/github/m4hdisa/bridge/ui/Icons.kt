@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
  */
 object Icons {
     val Power: ImageVector by lazy { stroke("power", "M 12 2v 10", "M 18.4 6.6a 9 9 0 1 1 -12.77 .04") }
+    val Send: ImageVector by lazy { stroke("send", "M 14.536 21.686a .5 .5 0 0 0 .937 -.024l 6.5 -19a .496 .496 0 0 0 -.635 -.635l -19 6.5a .5 .5 0 0 0 -.024 .937l 7.93 3.18a 2 2 0 0 1 1.112 1.11z", "m 21.854 2.147 -10.94 10.939") }
     val Zap: ImageVector by lazy { stroke("zap", "M 15.914 4a 1.5 1.5 0 0 0 -2.474 -1.561l -9 9A 1.5 1.5 0 0 0 5.5 14h 4.002a .5 .5 0 0 1 .471 .666L 8.086 20a 1.5 1.5 0 0 0 2.475 1.56l 9 -9A 1.5 1.5 0 0 0 18.5 10h -3.997a .5 .5 0 0 1 -.472 -.667z") }
     val Plus: ImageVector by lazy { stroke("plus", "M 5 12h 14", "M 12 5v 14") }
     val RefreshCw: ImageVector by lazy { stroke("refresh-cw", "M 3 12a 9 9 0 0 1 9 -9 9.75 9.75 0 0 1 6.74 2.74L 21 8", "M 21 3v 5h -5", "M 21 12a 9 9 0 0 1 -9 9 9.75 9.75 0 0 1 -6.74 -2.74L 3 16", "M 8 16H 3v 5") }

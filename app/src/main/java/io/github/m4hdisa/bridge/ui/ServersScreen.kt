@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import io.github.m4hdisa.bridge.AUTO
 import io.github.m4hdisa.bridge.AppModel
 import io.github.m4hdisa.bridge.R
+import io.github.m4hdisa.bridge.Pings
 import io.github.m4hdisa.bridge.Server
 import io.github.m4hdisa.bridge.Subscription
 import io.github.m4hdisa.bridge.Warp
@@ -109,7 +110,8 @@ private sealed interface Sheet {
 fun ServersPage(model: AppModel, onAdd: () -> Unit, onPublic: () -> Unit, onPicked: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val servers = model.servers
+    // Lowest ping first in every list, then the untested, then the ones that failed (as on Windows).
+    val servers = remember(model.servers) { Pings.byPing(model.servers) { it.delay } }
     val subscriptions = model.subscriptions
     val manual = servers.filter { s -> s.subscription == null || subscriptions.none { it.id == s.subscription } }
     fun inTab(id: String) = when (id) {

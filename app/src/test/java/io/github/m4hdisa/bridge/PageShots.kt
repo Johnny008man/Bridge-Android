@@ -65,6 +65,7 @@ class PageShots {
         store.setDelays(mapOf(ids.getValue("🇩🇪 Germany Reality") to 84, ids.getValue("Amsterdam xhttp") to 412, ids.getValue("Helsinki") to -1, ids.getValue("Tokyo") to 162))
         store.selected = ids.getValue("🇩🇪 Germany Reality")
         store.perApp = false
+        store.telegramAsked = true
     }
 
     private fun store() = Store(ApplicationProvider.getApplicationContext())
@@ -84,7 +85,7 @@ class PageShots {
             shadowOf(Looper.getMainLooper()).idle()
             scenario.onActivity {
                 App.model(it).pretend(
-                    Health(Health.State.Ok, 84, "203.0.113.24", "DE", "Frankfurt am Main", 50.1 to 8.7),
+                    Health(Health.State.Ok, 84, "203.0.113.24", "DE", "Frankfurt am Main", 50.1 to 8.7, 1L),
                     "IR",
                     Traffic(808_000, 22_500, 412_000_000, 18_300_000),
                 )
@@ -117,7 +118,7 @@ class PageShots {
             VpnState.set(VpnState.Status.Running)
             scenario.onActivity { it.show(Screen.Home) }
             shadowOf(Looper.getMainLooper()).idle()
-            for ((name, exit) in listOf("home-warp-connected" to Health(Health.State.Ok, 412, "198.51.100.24", "DE", null, 50.1 to 8.7), "home-warp-fell-back" to Health(Health.State.Ok, 186, "198.51.100.24", "IR", null, null))) {
+            for ((name, exit) in listOf("home-warp-connected" to Health(Health.State.Ok, 412, "198.51.100.24", "DE", null, 50.1 to 8.7, 1L), "home-warp-fell-back" to Health(Health.State.Ok, 186, "198.51.100.24", "IR", null, null, 1L))) {
                 scenario.onActivity { App.model(it).pretend(exit, "IR", Traffic(808_000, 22_500, 412_000_000, 18_300_000), BoxConfig.WARP_TAG) }
                 shadowOf(Looper.getMainLooper()).idle()
                 compose.waitForIdle()
@@ -152,7 +153,7 @@ class PageShots {
             VpnState.set(VpnState.Status.Running)
             scenario.onActivity { it.show(Screen.Home) }
             shadowOf(Looper.getMainLooper()).idle()
-            scenario.onActivity { App.model(it).pretend(Health(Health.State.Ok, 96, "198.51.100.40", "DE", "Frankfurt am Main", 50.1 to 8.7), "IR", Traffic(808_000, 22_500, 412_000_000, 18_300_000), BoxConfig.FOX_TAG) }
+            scenario.onActivity { App.model(it).pretend(Health(Health.State.Ok, 96, "198.51.100.40", "DE", "Frankfurt am Main", 50.1 to 8.7, 1L), "IR", Traffic(808_000, 22_500, 412_000_000, 18_300_000), BoxConfig.FOX_TAG) }
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
             compose.onRoot().captureRoboImage(File(out, "$prefix-home-fox-connected.png").path)
@@ -167,6 +168,13 @@ class PageShots {
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
             compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-update.png").path)
+            scenario.onActivity { App.model(it).postponeUpdate() }
+            // The Telegram channel, offered once a little after Bridge opens.
+            scenario.onActivity { it.show(Screen.Home); App.model(it).pretendTelegramInvite() }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-telegram.png").path)
+            scenario.onActivity { App.model(it).closeTelegramInvite() }
         }
     }
 

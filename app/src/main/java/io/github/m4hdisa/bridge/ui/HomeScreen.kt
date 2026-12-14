@@ -207,7 +207,9 @@ private fun ConnectionCard(model: AppModel, canConnect: Boolean, mapHeight: Dp) 
             when {
                 error != null -> {
                     Lead { Icon(Icons.CircleAlert, null, Modifier.size(20.dp), tint = Bridge.destructive) }
-                    TitleAndLine(stringResource(R.string.could_not_connect), error, Modifier.weight(1f), lines = 3)
+                    // No way through for Free WARP: Bridge runs the SNI finder by itself meanwhile (see findWarpNamesAfterFailure).
+                    val line = if (model.findingNames) "$error\n${stringResource(R.string.warp_finding_names)}" else error
+                    TitleAndLine(stringResource(R.string.could_not_connect), line, Modifier.weight(1f), lines = if (model.findingNames) 6 else 3)
                     Box(Modifier.padding(start = 4.dp)) { IconAction(Icons.X, stringResource(R.string.close), { model.clearError() }) }
                 }
                 status == VpnState.Status.Stopped -> {
@@ -280,7 +282,16 @@ private fun androidx.compose.foundation.layout.RowScope.ExitDetails(model: AppMo
     Column(horizontalAlignment = Alignment.End) {
         health.ip?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = GeistMono), maxLines = 1) }
         if (health.delay > 0) {
-            Text(stringResource(R.string.delay_ms, health.delay), style = MaterialTheme.typography.labelMedium, color = delayColor(health.delay), maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Checked every second: live while the answers keep coming.
+                if (health.checkedAt > 0) {
+                    StatusDot(Bridge.success, Modifier.size(6.dp), pulse = true)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.health_live), style = MaterialTheme.typography.labelSmall, color = Bridge.mutedForeground, maxLines = 1)
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(stringResource(R.string.delay_ms, health.delay), style = MaterialTheme.typography.labelMedium, color = delayColor(health.delay), maxLines = 1)
+            }
         }
     }
 }

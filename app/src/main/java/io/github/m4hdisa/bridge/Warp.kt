@@ -129,6 +129,39 @@ object Warp {
      */
     val MASQUE_SNIS = listOf("chatgpt.com", "openai.com", "stackoverflow.com")
 
+    /**
+     * The SNI finder's long list, the same as Windows (SNI_FINDER_POOL in src/main/warp.ts): Bridge's
+     * own names, then sites served by Cloudflare that Iran's firewall may keep open. A quick TLS
+     * check at a WARP address drops the ones Cloudflare doesn't serve or the firewall resets; only
+     * the rest get a real tunnel. Names that were cut on TCI are left out.
+     */
+    val SNI_FINDER_POOL = MASQUE_SNIS + listOf(
+        "claude.ai", "www.perplexity.ai", "medium.com", "www.coursera.org", "www.indeed.com", "hcaptcha.com", "www.zendesk.com",
+        "www.fiverr.com", "unpkg.com", "auth.openai.com", "cdn.openai.com", "platform.openai.com", "sora.com", "superuser.com",
+        "serverfault.com", "askubuntu.com", "stackexchange.com", "math.stackexchange.com", "www.namecheap.com", "www.npmjs.com",
+        "www.hubspot.com", "www.udemy.com", "www.patreon.com", "www.glassdoor.com", "www.wattpad.com", "www.grammarly.com",
+        "character.ai", "poe.com", "www.mediafire.com", "www.crunchyroll.com", "www.khanacademy.org", "www.duolingo.com", "www.deepl.com",
+    )
+
+    /** A WARP address the finder's TLS check goes to. */
+    const val FINDER_ADDRESS = "162.159.198.1"
+
+    /** The quick TLS check: how long a name gets, and how many at once (a handshake that works takes well under a second). */
+    const val SCREEN_MS = 4_000
+    const val SCREEN_PARALLEL = 16
+
+    /** The finder's tunnels: how many at once, how long one may take to connect, and how many clean names are enough. */
+    const val FINDER_PARALLEL = 6
+    const val FINDER_NAME_MS = 30_000L
+    const val FINDER_ENOUGH = 4
+
+    /** The firewall cuts a tunnel with a name it has learned within about 20 s, so each is kept busy this long. */
+    const val PROBE_MS = 30_000L
+    const val PROBE_EVERY_MS = 5_000L
+
+    /** After a failed connect, the finder doesn't run again sooner than this. */
+    const val FINDER_AFTER_FAILURE_MS = 5 * 60 * 1000L
+
     /** Aether's log when a tunnel that was carrying traffic loses it; Aether then reconnects with the same name, forever. */
     val STALLED = Regex("edge accepts control but drops traffic|keepalive ping failed")
 
@@ -153,6 +186,20 @@ object Warp {
         val order: List<String> get() = (working.filter { isHostName(it) } + MASQUE_SNIS).distinct()
 
         fun next(from: String): String = order.let { it[(it.indexOf(from) + 1) % it.size] }
+
+        /**
+         * After the SNI finder: `working` (best first) are the names a real tunnel carried, out of
+         * `tested`. They go first, then the clean names known before that this run didn't test. The
+         * name in use stays if it wasn't tested or still works; otherwise the best that works takes
+         * over. As on Windows (save() in diagnoseWarp).
+         */
+        fun found(working: List<String>, tested: List<String>): Names {
+            if (working.isEmpty()) return copy(working = this.working.filter { it !in tested })
+            val cur = current
+            val keep = cur !in tested || cur in working
+            val known = this.working.filter { it !in tested && it !in working }
+            return Names(if (keep) cur else working.first(), keep && chosen, working + known)
+        }
 
         fun toJson(): String = org.json.JSONObject().apply {
             sni?.let { put("sni", it) }

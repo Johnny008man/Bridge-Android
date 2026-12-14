@@ -45,6 +45,8 @@ class ConnectTest {
         VpnState.set(VpnState.Status.Stopped)
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         context.getSharedPreferences("bridge", Context.MODE_PRIVATE).edit().clear().commit()
+        // The Telegram invite would cover the pages.
+        Store(context).telegramAsked = true
     }
 
     @After

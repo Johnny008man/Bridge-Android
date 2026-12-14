@@ -84,7 +84,9 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         recovery = WarpRecovery()
         VpnState.set(VpnState.Status.Starting)
         showNotification()
-        Thread { startVpn() }.start()
+        // Connecting again after the SNI finder: its lines stay in the log, above this connection.
+        val keepLogs = intent?.getBooleanExtra(EXTRA_KEEP_LOGS, false) == true
+        Thread { startVpn(again = keepLogs) }.start()
         return START_NOT_STICKY
     }
 
@@ -291,7 +293,7 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onRevoke() = stopVpn()
 
     /**
-     * Checks a Free WARP connection every 20 seconds with a real request through it, and connects
+     * Checks a Free WARP connection every few seconds with a real request through it, and connects
      * it again when it stops carrying traffic (see WarpRecovery). This runs in the service, so it
      * works with Bridge closed too; the dashboard's own check only runs while it is open.
      */
@@ -615,6 +617,7 @@ class BridgeVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val LOG_FILE = "box.log"
         const val XRAY_LOG_FILE = "xray.log"
         const val WARP_LOG_FILE = "warp.log"
+        const val EXTRA_KEEP_LOGS = "keepLogs"
         private const val CACHE_PREFIX = "box-cache-"
         private const val FAKEIP_CACHE = "fakeip-cache.db"
         private const val RESOLVE_TIMEOUT_MS = 5_000L

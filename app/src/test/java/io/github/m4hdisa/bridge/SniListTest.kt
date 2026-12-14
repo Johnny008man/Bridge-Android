@@ -88,6 +88,14 @@ class SniListTest {
     }
 
     @Test
+    fun `a name is blamed only for a tunnel that died soon, and with Psiphon only after a stall`() {
+        assertTrue(Warp.blamesName(20_000, withPsiphon = false, stalled = false))
+        assertFalse(Warp.blamesName(Warp.CUT_WITHIN_MS, withPsiphon = false, stalled = true))
+        assertFalse(Warp.blamesName(20_000, withPsiphon = true, stalled = false))
+        assertTrue(Warp.blamesName(20_000, withPsiphon = true, stalled = true))
+    }
+
+    @Test
     fun `names the finder found take over from one that was cut`() {
         val cut = Warp.Names().afterCut("chatgpt.com", now).afterCut("openai.com", now).afterCut("stackoverflow.com", now)
         val after = cut.found(listOf("torob.com"), tested = listOf("torob.com", "alibaba.ir"), now = now)

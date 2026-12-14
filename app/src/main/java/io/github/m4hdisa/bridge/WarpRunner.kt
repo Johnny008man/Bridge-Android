@@ -53,8 +53,9 @@ class WarpRunner(private val context: Context, private val log: File) {
     @Volatile
     private var stalled = false
 
+    /** Whether Psiphon has a part in this tunnel: inside it, or making its handshake for a full-speed exit. */
     @Volatile
-    private var psiphonInside = false
+    private var withPsiphon = false
 
     val available get() = isAvailable(context)
 
@@ -76,7 +77,7 @@ class WarpRunner(private val context: Context, private val log: File) {
         // The server name in MASQUE's ClientHello: one Iran's firewall hasn't learned (see Warp.MASQUE_SNIS).
         val sni = names().current
         this.sni = sni
-        Warp.fullSpeedRegion(location)?.let { fast -> fullSpeed(fast, progress, sni)?.let { won -> return keep(won, onDied, sni) } }
+        Warp.fullSpeedRegion(location)?.let { fast -> fullSpeed(fast, progress, sni)?.let { won -> return keep(won, onDied, sni, fullSpeed = true) } }
         val methods = Warp.Method.entries
         // The way and gateway that worked last time go first, alone and without a scan: that
         // takes seconds. Only if they don't work any more is every way tried.
@@ -133,9 +134,9 @@ class WarpRunner(private val context: Context, private val log: File) {
     }
 
     /** Keeps the winning tunnel, watches it, and returns the port sing-box should use (Psiphon's when it rides along). */
-    private fun keep(won: Won, onDied: () -> Unit, sni: String): Int {
+    private fun keep(won: Won, onDied: () -> Unit, sni: String, fullSpeed: Boolean = false): Int {
         winner = won.process
-        psiphonInside = won.psiphonPort != null
+        withPsiphon = won.psiphonPort != null || fullSpeed
         Thread {
             runCatching { won.process.waitFor() }
             if (!cancelled && winner === won.process) {
@@ -180,8 +181,7 @@ class WarpRunner(private val context: Context, private val log: File) {
     /** Whether there is a clean name to try in place of the one that was just cut. */
     fun hasOtherName(livedMs: Long): Boolean = blamesName(livedMs) && names().clean().any { it != sni }
 
-    /** With Psiphon inside, the fault may be Psiphon's, so the name is only blamed once Aether saw a stall too. */
-    private fun blamesName(livedMs: Long): Boolean = livedMs < Warp.CUT_WITHIN_MS && (!psiphonInside || stalled)
+    private fun blamesName(livedMs: Long): Boolean = Warp.blamesName(livedMs, withPsiphon, stalled)
 
     /** Gets the day's list of server names if the kept one is older (see SniList); `get` fetches a page. True when it is up to date. */
     fun refreshNames(quiet: Boolean = false, get: (String) -> Page): Boolean {

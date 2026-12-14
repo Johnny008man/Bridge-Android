@@ -27,7 +27,6 @@ www.tgju.org
 ws.chatgpt.com
 cdn.openai.com
 stackexchange.com
-claude.ai
 www.udemy.com
 medium.com
 www.indeed.com
@@ -96,7 +95,6 @@ arvandkala.ir
 superuser.com
 serverfault.com
 platform.openai.com
-assets.claude.ai
 account.samsung.com
 images.samsung.com
 static.zoom.us
@@ -125,3 +123,4 @@ character.ai
 www.flightradar24.com
 www.mediafire.com
 www.crunchyroll.com
+claude.ai

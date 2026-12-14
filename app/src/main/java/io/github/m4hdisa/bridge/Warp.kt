@@ -208,6 +208,14 @@ object Warp {
     /** A tunnel that stops carrying traffic this soon after connecting was cut for its name. */
     const val CUT_WITHIN_MS = 3 * 60 * 1000L
 
+    /**
+     * Whether a tunnel that stopped carrying traffic `livedMs` after connecting was cut for its name.
+     * With Psiphon in it the fault may be Psiphon's, and a full-speed exit's handshake, made through
+     * Psiphon, never shows the name on the user's own line: then only once Aether saw a stall too.
+     * As on Windows.
+     */
+    fun blamesName(livedMs: Long, withPsiphon: Boolean, stalled: Boolean): Boolean = livedMs < CUT_WITHIN_MS && (!withPsiphon || stalled)
+
     /** After a failed connect, the finder doesn't run again sooner than this. */
     const val FINDER_AFTER_FAILURE_MS = 5 * 60 * 1000L
 

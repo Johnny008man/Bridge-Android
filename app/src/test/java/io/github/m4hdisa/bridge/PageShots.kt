@@ -128,6 +128,36 @@ class PageShots {
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()
             compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni.png").path)
+            val batch = SniBatch.Run(
+                names = listOf("torob.com", "www.chess.com", "api.myket.ir", "openai.com"),
+                results = mapOf("torob.com" to WarpRunner.Tried.Works, "www.chess.com" to WarpRunner.Tried.Cut),
+                testing = setOf("api.myket.ir"),
+            )
+            scenario.onActivity { App.model(it).pretendNames(names, null, null, batch) }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(context.getString(R.string.sni_batch_testing)).onFirst().performScrollTo()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni-batch.png").path)
+            compose.onAllNodesWithText("api.myket.ir").onFirst().performScrollTo()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni-batch-results.png").path)
+            val finished = SniBatch.Run(
+                names = listOf("torob.com", "www.chess.com", "api.myket.ir", "openai.com"),
+                results = mapOf(
+                    "torob.com" to WarpRunner.Tried.Works,
+                    "www.chess.com" to WarpRunner.Tried.Cut,
+                    "api.myket.ir" to WarpRunner.Tried.NotServed,
+                    "openai.com" to WarpRunner.Tried.Works,
+                ),
+                running = false,
+            )
+            scenario.onActivity { App.model(it).pretendNames(names, null, null, finished) }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+            compose.onAllNodesWithText(context.getString(R.string.sni_batch_done, 2, 4)).onFirst().performScrollTo()
+            compose.waitForIdle()
+            compose.onAllNodes(isRoot()).onLast().captureRoboImage(File(out, "$prefix-sni-batch-done.png").path)
             scenario.onActivity { App.model(it).pretendNames(names.pick(null), AppModel.Scan(47, 126, 2)) }
             shadowOf(Looper.getMainLooper()).idle()
             compose.waitForIdle()

@@ -28,8 +28,12 @@ const n = (v) => Number(v)
  * Rewrites path data with every number spelled out, since SVG lets arc flags run together
  * ("a1.5 1.5 0 00-2.4") and not every Android path parser reads that.
  */
+const ARC_ARGS = ['rx', 'ry', 'xAxisRotation', 'largeArcFlag', 'sweepFlag', 'x', 'y']
+const ARC_FLAGS = new Set(ARC_ARGS.flatMap((name, index) => /Flag$/.test(name) ? [index] : []))
+const NO_FLAGS = new Set()
+const COMMAND_ARGS = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: ARC_ARGS.length, z: 0 }
+
 function normalize(d) {
-  const counts = { m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0 }
   const out = []
   let i = 0
   let cmd = null
@@ -52,8 +56,9 @@ function normalize(d) {
     else if (/^[\s,]*$/.test(rest)) break
     else if (!cmd) throw new Error('path without a command')
     const lower = cmd.toLowerCase()
+    const flags = lower === 'a' ? ARC_FLAGS : NO_FLAGS
     const args = []
-    for (let k = 0; k < counts[lower]; k++) args.push(lower === 'a' && (k === 3 || k === 4) ? flag() : num())
+    for (let k = 0; k < COMMAND_ARGS[lower]; k++) args.push(flags.has(k) ? flag() : num())
     out.push(args.join(' '))
   }
   return out.join(' ').replace(/ ([MmLlHhVvCcSsQqTtAaZz])/g, '$1')

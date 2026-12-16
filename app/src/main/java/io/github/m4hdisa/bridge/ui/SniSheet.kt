@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,12 +45,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.m4hdisa.bridge.AppModel
 import io.github.m4hdisa.bridge.R
+import io.github.m4hdisa.bridge.SniBatch
 import io.github.m4hdisa.bridge.Warp
 import io.github.m4hdisa.bridge.WarpRunner
 
@@ -74,8 +75,10 @@ fun SniRow(model: AppModel, modifier: Modifier = Modifier) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.sni_title), style = MaterialTheme.typography.titleSmall)
             val scan = model.scan
+            val batch = model.batch?.takeIf { it.running }
             Text(
                 when {
+                    batch != null -> stringResource(R.string.sni_batch_progress, batch.done, batch.total)
                     scan != null && scan.total > 0 -> stringResource(R.string.sni_scan_progress, scan.done, scan.total)
                     scan != null -> stringResource(R.string.sni_scan_ready)
                     model.names.chosen -> host(model.names.current)
@@ -96,7 +99,7 @@ private fun SniSheet(model: AppModel, onClose: () -> Unit) {
     // Opened all the way, so the Scan button at the bottom is in reach at once.
     ModalBottomSheet(
         onDismissRequest = {
-            model.clearTried()
+            model.clearBatch()
             onClose()
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -109,7 +112,7 @@ private fun SniSheet(model: AppModel, onClose: () -> Unit) {
                 Text(stringResource(R.string.sni_hint), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(14.dp))
                 Names(model)
-                OwnName(model)
+                OwnNames(model)
             }
             HorizontalDivider(color = Bridge.border)
             Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 18.dp)) { ScanPart(model) }
@@ -122,8 +125,9 @@ private fun Names(model: AppModel) {
     val names = model.names
     val listed = remember(names) { names.listed() }
     val clean = listed.count { it.works && it.cutAt == null }
+    val enabled = model.batch?.running != true
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        NameRow(!names.chosen, stringResource(R.string.sni_auto), stringResource(R.string.sni_auto_note, host(nowName(model))), null, Color.Unspecified) { if (names.chosen) model.pickName(null) }
+        NameRow(!names.chosen, stringResource(R.string.sni_auto), stringResource(R.string.sni_auto_note, host(nowName(model))), null, Color.Unspecified, enabled = enabled) { if (names.chosen) model.pickName(null) }
         Text(
             if (clean > 0) stringResource(R.string.sni_count, clean) else stringResource(R.string.sni_count_none),
             style = MaterialTheme.typography.labelMedium,
@@ -145,18 +149,18 @@ private fun Names(model: AppModel) {
                 else -> null
             }
             val on = names.chosen && n.name == names.current
-            NameRow(on, host(n.name), note, tag, if (cutAt != null) Bridge.destructive else Bridge.success, dim = cutAt != null) { if (!on) model.pickName(n.name) }
+            NameRow(on, host(n.name), note, tag, if (cutAt != null) Bridge.destructive else Bridge.success, dim = cutAt != null, enabled = enabled) { if (!on) model.pickName(n.name) }
         }
     }
 }
 
 @Composable
-private fun NameRow(on: Boolean, title: String, note: String, tag: String?, tagColor: Color, dim: Boolean = false, onClick: () -> Unit) {
+private fun NameRow(on: Boolean, title: String, note: String, tag: String?, tagColor: Color, dim: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(ItemShape)
             .background(if (on) TileOn else Color.Transparent)
             .border(1.dp, if (on) Bridge.brand.copy(alpha = 0.55f) else Bridge.border, ItemShape)
-            .selectable(on, role = Role.RadioButton, onClick = onClick)
+            .selectable(on, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -173,59 +177,136 @@ private fun NameRow(on: Boolean, title: String, note: String, tag: String?, tagC
     }
 }
 
-/** The user's own name, tested in a real tunnel; one that works is picked. */
+/** The user's own names, entered together and tested in real tunnels. */
 @Composable
-private fun OwnName(model: AppModel) {
+private fun OwnNames(model: AppModel) {
     var text by rememberSaveable { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
+    val parsed = remember(text) { SniBatch.parse(text) }
     val focus = LocalFocusManager.current
-    val ready = !model.testingName && model.scan == null
-    fun test() {
+    val batch = model.batch
+    val running = batch?.running == true
+    val ready = !running && model.scan == null
+    fun testAll() {
         if (!ready) return
-        val name = Warp.typedName(text)
-        bad = name == null
-        model.clearTried()
-        if (name != null) {
-            focus.clearFocus()
-            model.tryName(name)
-        }
+        val current = SniBatch.parse(text)
+        bad = current.names.isEmpty()
+        if (bad || current.tooMany) return
+        focus.clearFocus()
+        model.tryNames(current.names)
     }
     Text(stringResource(R.string.sni_own), style = MaterialTheme.typography.labelMedium, color = Bridge.mutedForeground, modifier = Modifier.padding(start = 2.dp, top = 18.dp, bottom = 8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            text,
-            {
-                text = it
-                bad = false
-            },
-            Modifier.weight(1f),
-            placeholder = { Text("example.com", color = Bridge.mutedForeground) },
-            singleLine = true,
-            shape = ItemShape,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { test() }),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Bridge.brand, unfocusedBorderColor = Bridge.input, cursorColor = Bridge.brand),
-        )
-        FillButton(stringResource(R.string.sni_test), null, { test() }, enabled = ready && text.isNotBlank())
+    OutlinedTextField(
+        text,
+        {
+            text = it
+            bad = false
+        },
+        Modifier.fillMaxWidth(),
+        placeholder = {
+            Text(
+                stringResource(R.string.sni_own_placeholder),
+                color = Bridge.mutedForeground,
+                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                textAlign = TextAlign.Left,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        minLines = 3,
+        maxLines = 6,
+        shape = ItemShape,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Bridge.brand, unfocusedBorderColor = Bridge.input, cursorColor = Bridge.brand),
+    )
+    val skipped = parsed.invalid.take(3).joinToString(", ") + if (parsed.invalid.size > 3) "…" else ""
+    val (helper, helperColor) = when {
+        bad && parsed.names.isEmpty() -> stringResource(R.string.sni_own_bad) to Bridge.warning
+        parsed.tooMany -> stringResource(R.string.sni_batch_too_many, parsed.names.size, SniBatch.MAX) to Bridge.warning
+        parsed.invalid.isNotEmpty() -> stringResource(R.string.sni_batch_skipped, parsed.invalid.size, skipped) to Bridge.warning
+        parsed.names.isNotEmpty() -> stringResource(R.string.sni_batch_ready, parsed.names.size) to Bridge.mutedForeground
+        else -> stringResource(R.string.sni_own_hint, SniBatch.MAX) to Bridge.mutedForeground
     }
-    val (line, color) = when {
-        bad -> R.string.sni_own_bad to Bridge.warning
-        model.testingName -> R.string.sni_own_testing to Bridge.mutedForeground
-        else -> when (model.tried) {
-            WarpRunner.Tried.Works -> R.string.sni_own_works to Bridge.success
-            WarpRunner.Tried.NotServed -> R.string.sni_own_not_served to Bridge.warning
-            WarpRunner.Tried.Cut -> R.string.sni_own_cut to Bridge.warning
-            WarpRunner.Tried.Stopped -> R.string.sni_own_stopped to Bridge.warning
-            null -> null to Bridge.mutedForeground
-        }
-    }
-    if (line != null) Text(stringResource(line), style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(start = 2.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+    Text(helper, style = MaterialTheme.typography.bodySmall, color = helperColor, modifier = Modifier.padding(start = 2.dp, top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
+    Spacer(Modifier.height(8.dp))
+    FillButton(
+        stringResource(if (running) R.string.sni_batch_testing else R.string.sni_test_all),
+        null,
+        { testAll() },
+        Modifier.fillMaxWidth(),
+        enabled = ready && text.isNotBlank() && !parsed.tooMany,
+    )
+    if (batch != null) BatchResults(batch)
 }
 
-/** The Scan button, or how far the scan is and a button to stop it. */
+/** Each name in the current or last custom batch, in the order it was entered. */
+@Composable
+private fun BatchResults(run: SniBatch.Run) {
+    Spacer(Modifier.height(14.dp))
+    Text(stringResource(R.string.sni_batch_results), style = MaterialTheme.typography.labelMedium, color = Bridge.mutedForeground, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+    val summary = when {
+        run.failed -> stringResource(R.string.sni_batch_failed) to Bridge.warning
+        run.running -> null
+        run.stopped -> stringResource(R.string.sni_batch_stopped, run.done, run.total, run.works) to if (run.works > 0) Bridge.success else Bridge.warning
+        run.works == 0 -> stringResource(R.string.sni_batch_done_none, run.total) to Bridge.warning
+        else -> stringResource(R.string.sni_batch_done, run.works, run.total) to Bridge.success
+    }
+    if (summary != null) {
+        Text(
+            summary.first,
+            style = MaterialTheme.typography.bodyMedium,
+            color = summary.second,
+            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (name in run.names) {
+            val result = run.results[name]
+            val (label, tone, note) = when (result) {
+                WarpRunner.Tried.Works -> Triple(R.string.sni_result_works, Tone.Success, R.string.sni_result_works_note)
+                WarpRunner.Tried.NotServed -> Triple(R.string.sni_result_not_served, Tone.Warning, R.string.sni_own_not_served)
+                WarpRunner.Tried.Cut -> Triple(R.string.sni_result_cut, Tone.Danger, R.string.sni_own_cut)
+                WarpRunner.Tried.Stopped -> Triple(R.string.sni_result_stopped, Tone.Neutral, R.string.sni_result_stopped_note)
+                null -> when {
+                    run.running && name in run.testing -> Triple(R.string.sni_result_testing, Tone.Brand, R.string.sni_result_testing_note)
+                    run.running -> Triple(R.string.sni_result_waiting, Tone.Neutral, R.string.sni_result_waiting_note)
+                    else -> Triple(R.string.sni_result_untested, Tone.Neutral, R.string.sni_result_untested_note)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(ItemShape).border(1.dp, Bridge.border, ItemShape).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(note), style = MaterialTheme.typography.bodySmall, color = Bridge.mutedForeground)
+                }
+                Badge(stringResource(label), tone)
+            }
+        }
+    }
+}
+
+/** The Scan button, or how far the scan or custom batch is and a button to stop it. */
 @Composable
 private fun ScanPart(model: AppModel) {
+    val batch = model.batch?.takeIf { it.running }
+    if (batch != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.sni_batch_progress, batch.done, batch.total), style = MaterialTheme.typography.bodyMedium)
+            if (batch.works > 0) Text(stringResource(R.string.sni_batch_works, batch.works), style = MaterialTheme.typography.bodyMedium, color = Bridge.success)
+        }
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Bridge.muted)) {
+            Box(Modifier.fillMaxWidth((batch.done.toFloat() / batch.total).coerceIn(0f, 1f)).height(6.dp).clip(CircleShape).background(Bridge.brand))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.sni_batch_note, Warp.BATCH_PARALLEL), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        FillButton(stringResource(if (batch.stopping) R.string.sni_stopping else R.string.sni_stop), null, { model.stopBatch() }, Modifier.fillMaxWidth(), enabled = !batch.stopping)
+        return
+    }
     val scan = model.scan
     if (scan != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -252,5 +333,5 @@ private fun ScanPart(model: AppModel) {
         Text(line, style = MaterialTheme.typography.bodySmall, color = if (works > 0) Bridge.success else Bridge.mutedForeground)
         Spacer(Modifier.height(10.dp))
     }
-    FillButton(stringResource(R.string.sni_scan), Icons.ScanLine, { model.scanNames() }, Modifier.fillMaxWidth(), primary = true, enabled = !model.testingName)
+    FillButton(stringResource(R.string.sni_scan), Icons.ScanLine, { model.scanNames() }, Modifier.fillMaxWidth(), primary = true, enabled = model.batch?.running != true)
 }

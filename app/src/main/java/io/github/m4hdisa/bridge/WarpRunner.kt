@@ -32,6 +32,7 @@ class WarpRunner(private val context: Context, private val log: File) {
     private val psiphonBin = File(libs, "libpsiphon.so")
     private val config get() = File(dir, "aether.toml").path
     private val processes = CopyOnWriteArraySet<Process>()
+    private val ports = mutableSetOf<Int>()
 
     @Volatile
     private var cancelled = false
@@ -317,7 +318,7 @@ class WarpRunner(private val context: Context, private val log: File) {
      * A name of the user's own, checked as the finder checks one. One that works is kept and picked;
      * one the firewall cuts is marked. Runs on the phone's own network; stop() ends it.
      */
-    fun tryName(name: String): Tried {
+    fun tryName(name: String, pick: Boolean = true): Tried {
         if (!available) return Tried.Stopped
         dir.mkdirs()
         ensureAccount {}
@@ -328,7 +329,10 @@ class WarpRunner(private val context: Context, private val log: File) {
         }
         return when (val v = testName(name)) {
             is Verdict.Works -> {
-                synchronized(NAMES_LOCK) { saveNames(names().found(listOf(name), listOf(name), took = mapOf(name to v.readyMs)).pick(name)) }
+                synchronized(NAMES_LOCK) {
+                    val updated = names().found(listOf(name), listOf(name), took = mapOf(name to v.readyMs))
+                    saveNames(if (pick) updated.pick(name) else updated)
+                }
                 Tried.Works
             }
             Verdict.Fails -> {
@@ -337,6 +341,30 @@ class WarpRunner(private val context: Context, private val log: File) {
             }
             Verdict.Stopped -> Tried.Stopped
         }
+    }
+
+    /**
+     * Tests the user's own names, a few at once in real tunnels. The first working name in the
+     * order given is picked once all checks finish; stop() ends the whole batch.
+     */
+    fun tryNames(
+        names: List<String>,
+        onStart: (String) -> Unit = {},
+        onResult: (String, Tried) -> Unit = { _, _ -> },
+    ): Map<String, Tried> {
+        if (!available || names.isEmpty()) return emptyMap()
+        dir.mkdirs()
+        ensureAccount {}
+        val results = runSniBatch(
+            names = names,
+            parallel = Warp.BATCH_PARALLEL,
+            stopped = { cancelled },
+            onStart = onStart,
+            onResult = onResult,
+            test = { tryName(it, pick = false) },
+        )
+        names.firstOrNull { results[it] == Tried.Works }?.let { pickName(it) }
+        return results
     }
 
     /** Whether a WARP address finishes a TLS handshake for `name`, with a certificate for that name. */
@@ -364,15 +392,13 @@ class WarpRunner(private val context: Context, private val log: File) {
         val port = freePort()
         val ready = LinkedBlockingQueue<Boolean>()
         val started = System.currentTimeMillis()
-        val process = try {
-            launch(Warp.args(Warp.Method.H2, port, config, sni = name), "sni $name") { _, text -> if (Warp.ready(text, port)) ready.offer(true) }
-        } catch (_: IOException) {
-            return Verdict.Stopped
-        }
+        var process: Process? = null
         try {
+            val p = launch(Warp.args(Warp.Method.H2, port, config, sni = name), "sni $name") { _, text -> if (Warp.ready(text, port)) ready.offer(true) }
+            process = p
             val deadline = started + Warp.FINDER_NAME_MS
             var up = false
-            while (!up && System.currentTimeMillis() < deadline && exitCode(process) == null) {
+            while (!up && System.currentTimeMillis() < deadline && exitCode(p) == null) {
                 if (cancelled) return Verdict.Stopped
                 up = ready.poll(500, TimeUnit.MILLISECONDS) != null
             }
@@ -395,9 +421,14 @@ class WarpRunner(private val context: Context, private val log: File) {
             }
             note("SNI finder: $name works (tunnel in ${readyMs / 100 / 10.0} s)")
             return Verdict.Works(readyMs)
+        } catch (_: IOException) {
+            return Verdict.Stopped
         } finally {
-            process.destroy()
-            processes -= process
+            process?.let {
+                it.destroy()
+                processes -= it
+            }
+            releasePort(port)
         }
     }
 
@@ -654,7 +685,17 @@ class WarpRunner(private val context: Context, private val log: File) {
         Log.i(TAG, text)
     }
 
-    private fun freePort(): Int = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+    private fun freePort(): Int = synchronized(ports) {
+        var port: Int
+        do {
+            port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        } while (!ports.add(port))
+        port
+    }
+
+    private fun releasePort(port: Int) {
+        synchronized(ports) { ports.remove(port) }
+    }
 
     companion object {
         private const val TAG = "Bridge"

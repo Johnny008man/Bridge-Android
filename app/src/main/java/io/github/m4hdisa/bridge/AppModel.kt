@@ -377,7 +377,7 @@ class AppModel(context: Context) {
      * user has done something else meanwhile. As on Windows (warpFailed in src/main/index.ts).
      */
     private fun findWarpNamesAfterFailure() {
-        if (finder != null || testingName || !warpAvailable) return
+        if (finder != null || batch?.running == true || !warpAvailable) return
         val started = System.currentTimeMillis()
         if (started - finderAt < Warp.FINDER_AFTER_FAILURE_MS) return
         finderAt = started
@@ -436,11 +436,10 @@ class AppModel(context: Context) {
     var scanEnd by mutableStateOf<Pair<ScanEnd, Int>?>(null)
         private set
 
-    /** The user's own name is being tested, and how the last test came out. */
-    var testingName by mutableStateOf(false)
+    /** The user's own names, tested together; kept after the run so the results stay on the page. */
+    var batch by mutableStateOf<SniBatch.Run?>(null)
         private set
-    var tried by mutableStateOf<WarpRunner.Tried?>(null)
-        private set
+    private var batchRunner: WarpRunner? = null
 
     private var namesPretend = false
 
@@ -476,12 +475,12 @@ class AppModel(context: Context) {
 
     /** Looks for clean names the user doesn't have yet, connected or not. */
     fun scanNames() {
-        if (scan != null || testingName || !warpAvailable) return
+        if (scan != null || batch?.running == true || !warpAvailable) return
         val runner = nameRunner()
         finder = runner
         scan = Scan()
         scanEnd = null
-        tried = null
+        batch = null
         work.execute {
             val result = runCatching { runner.findNames(more = true) { showScan(runner, it) } }
             ui { if (finder === runner) endScan(failed = result.isFailure) }
@@ -507,33 +506,78 @@ class AppModel(context: Context) {
         work.execute { runner.stop() }
     }
 
-    /** Tests a name of the user's own in a real tunnel; one that works is picked. */
-    fun tryName(name: String) {
-        if (scan != null || testingName || !warpAvailable) return
-        testingName = true
-        tried = null
+    /** Tests the user's own names together in real tunnels; the first working name is picked. */
+    fun tryNames(names: List<String>) {
+        if (names.isEmpty() || scan != null || batch?.running == true || !warpAvailable) return
+        val runner = nameRunner()
+        batchRunner = runner
+        scanEnd = null
+        batch = SniBatch.Run(names = names)
         work.execute {
             val before = nameRunner().names().current
-            val result = runCatching { nameRunner().tryName(name) }.getOrDefault(WarpRunner.Tried.Stopped)
+            val result = runCatching {
+                runner.tryNames(
+                    names = names,
+                    onStart = { name ->
+                        ui {
+                            if (batchRunner === runner) batch = batch?.let { it.copy(testing = it.testing + name) }
+                        }
+                    },
+                    onResult = { name, outcome ->
+                        ui {
+                            if (batchRunner === runner) {
+                                batch = batch?.let {
+                                    it.copy(
+                                        results = it.results + (name to outcome),
+                                        testing = it.testing - name,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
+            }
             val after = nameRunner().names()
             ui {
-                testingName = false
-                tried = result
-                if (result == WarpRunner.Tried.Works) useName(before, after)
+                if (batchRunner !== runner) return@ui
+                batchRunner = null
+                val current = batch ?: return@ui
+                batch = current.copy(
+                    testing = emptySet(),
+                    running = false,
+                    stopping = false,
+                    stopped = current.stopping,
+                    failed = result.isFailure,
+                )
+                useName(before, after)
             }
         }
     }
 
-    fun clearTried() {
-        tried = null
+    /** Stops the custom-name batch; checks already finished stay in the results. */
+    fun stopBatch() {
+        val runner = batchRunner ?: return
+        batch = batch?.copy(stopping = true)
+        work.execute { runner.stop() }
     }
 
-    /** For PageShots only: server names and a scan, without Aether. */
-    internal fun pretendNames(names: Warp.Names, scan: Scan?, end: Pair<ScanEnd, Int>? = null) {
+    fun clearBatch() {
+        if (batch?.running == true) return
+        batch = null
+    }
+
+    /** For PageShots only: server names, a scan and custom results, without Aether. */
+    internal fun pretendNames(
+        names: Warp.Names,
+        scan: Scan?,
+        end: Pair<ScanEnd, Int>? = null,
+        batch: SniBatch.Run? = null,
+    ) {
         namesPretend = true
         this.names = names
         this.scan = scan
         scanEnd = end
+        this.batch = batch
     }
 
     /** Connects, or disconnects when connected. `askPermission` shows Android's VPN prompt. */

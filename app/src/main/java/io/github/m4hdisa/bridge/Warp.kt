@@ -196,6 +196,9 @@ object Warp {
     const val PROBE_MS = 30_000L
     const val PROBE_EVERY_MS = 5_000L
 
+    /** The user's own names: how many real-tunnel checks run at once. */
+    const val BATCH_PARALLEL = 4
+
     /** The finder stops here with what it has; the next run goes on with the names it didn't get to. */
     const val FINDER_MAX_MS = 8 * 60 * 1000L
 
